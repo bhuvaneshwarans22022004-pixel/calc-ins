@@ -7,7 +7,7 @@ import 'package:image_picker/image_picker.dart';
 class UploadService {
   static Future<String?> uploadPhoto(XFile file) async {
     try {
-      final baseUrl = dotenv.get('API_BASE_URL', fallback: 'http://10.0.2.2:5000');
+      final baseUrl = dotenv.get('API_BASE_URL', fallback: 'https://calc-ins.onrender.com');
       final uri = Uri.parse('$baseUrl/api/upload');
 
       final request = http.MultipartRequest('POST', uri);

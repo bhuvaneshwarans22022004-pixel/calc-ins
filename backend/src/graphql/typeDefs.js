@@ -1,5 +1,3 @@
-const { gql } = require('graphql-tag');
-
 const typeDefs = `#graphql
   enum MessageType {
     TEXT

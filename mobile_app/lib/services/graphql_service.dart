@@ -4,7 +4,7 @@ import 'package:graphql_flutter/graphql_flutter.dart';
 class GraphQLService {
   static GraphQLClient getClient({String? token}) {
     final httpLink = HttpLink(
-      dotenv.get('GRAPHQL_URL', fallback: 'http://10.0.2.2:5000/graphql'),
+      dotenv.get('GRAPHQL_URL', fallback: 'https://calc-ins.onrender.com/graphql'),
     );
 
     Link link = httpLink;
