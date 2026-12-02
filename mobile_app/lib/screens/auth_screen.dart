@@ -24,6 +24,13 @@ class _AuthScreenState extends State<AuthScreen> {
   String? _errorMessage;
 
   @override
+  void initState() {
+    super.initState();
+    // Wake up the backend (e.g. Render cold start) while user types credentials
+    GraphQLService.warmUpServer();
+  }
+
+  @override
   void dispose() {
     _usernameController.dispose();
     _emailController.dispose();
@@ -68,9 +75,13 @@ class _AuthScreenState extends State<AuthScreen> {
 
       if (result.hasException) {
         final errors = result.exception?.graphqlErrors;
+        final linkEx = result.exception?.linkException;
         setState(() {
           if (errors != null && errors.isNotEmpty) {
             _errorMessage = errors.first.message;
+          } else if (linkEx != null) {
+            _errorMessage =
+                'Connection error: ${linkEx.originalException ?? 'Could not reach server. If using Render free tier, wait a few seconds and retry.'}';
           } else {
             _errorMessage = 'Authentication failed. Please check backend connection.';
           }

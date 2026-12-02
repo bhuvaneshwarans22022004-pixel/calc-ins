@@ -9,6 +9,7 @@ const jwt = require('jsonwebtoken');
 const { Server: SocketIOServer } = require('socket.io');
 
 const connectDB = require('./config/db');
+const seedAdminUser = require('./config/seedAdmin');
 const typeDefs = require('./graphql/typeDefs');
 const resolvers = require('./graphql/resolvers');
 const uploadRouter = require('./routes/upload');
@@ -29,8 +30,9 @@ async function startServer() {
   // Setup WebRTC and Chat Socket Handlers
   setupSocketIO(io);
 
-  // Connect to MongoDB
+  // Connect to MongoDB and ensure admin user exists
   await connectDB();
+  await seedAdminUser();
 
   // Middleware
   app.use(cors());

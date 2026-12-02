@@ -19,7 +19,7 @@
     <uses-feature android:name="android.hardware.microphone" />
 
     <application
-        android:label="Chat & Call App"
+        android:label="Calculator"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">

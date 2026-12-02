@@ -1,10 +1,36 @@
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:graphql_flutter/graphql_flutter.dart';
+import 'package:http/http.dart' as http;
+
+class _TimeoutHttpClient extends http.BaseClient {
+  static const Duration _timeout = Duration(seconds: 60);
+  final http.Client _inner = http.Client();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    return _inner.send(request).timeout(_timeout);
+  }
+
+  @override
+  void close() {
+    _inner.close();
+  }
+}
 
 class GraphQLService {
+  static Future<void> warmUpServer() async {
+    try {
+      final baseUrl = dotenv.get('API_BASE_URL', fallback: 'https://calc-ins.onrender.com');
+      await http.get(Uri.parse('$baseUrl/health')).timeout(const Duration(seconds: 60));
+    } catch (_) {
+      // Best-effort wake-up ping
+    }
+  }
+
   static GraphQLClient getClient({String? token}) {
     final httpLink = HttpLink(
       dotenv.get('GRAPHQL_URL', fallback: 'https://calc-ins.onrender.com/graphql'),
+      httpClient: _TimeoutHttpClient(),
     );
 
     Link link = httpLink;
@@ -16,6 +42,10 @@ class GraphQLService {
     return GraphQLClient(
       link: link,
       cache: GraphQLCache(store: InMemoryStore()),
+      // Disable QueryManager's internal 5s Stream.timeout (which causes
+      // "Bad state: Future already completed" when slow responses arrive).
+      // HTTP-level 60s timeout is handled safely by _TimeoutHttpClient.
+      queryRequestTimeout: null,
     );
   }
 
@@ -28,6 +58,7 @@ class GraphQLService {
           id
           username
           email
+          role
           avatarUrl
           isOnline
         }
@@ -43,6 +74,7 @@ class GraphQLService {
           id
           username
           email
+          role
           avatarUrl
           isOnline
         }
@@ -57,6 +89,7 @@ class GraphQLService {
         id
         username
         email
+        role
         avatarUrl
         isOnline
       }

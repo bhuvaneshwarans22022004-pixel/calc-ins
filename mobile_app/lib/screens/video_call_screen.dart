@@ -3,6 +3,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:provider/provider.dart';
 import '../services/webrtc_service.dart';
 import '../services/socket_service.dart';
+import '../services/auth_service.dart';
 
 class VideoCallScreen extends StatefulWidget {
   final String targetUserId;
@@ -50,11 +51,13 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     };
 
     if (widget.isCaller) {
-      final currentUserId = socketService.socket?.id ?? '';
+      final auth = context.read<AuthService>();
+      final currentUserId = auth.currentUser?.id ?? '';
+      final currentUserName = auth.currentUser?.username ?? 'Me';
       await _webrtcService.startCall(
         targetUserId: widget.targetUserId,
         currentUserId: currentUserId,
-        currentUserName: 'Me',
+        currentUserName: currentUserName,
         conversationId: widget.conversationId,
       );
     } else if (widget.incomingSignal != null) {

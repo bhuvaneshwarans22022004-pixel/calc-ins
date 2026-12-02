@@ -9,6 +9,7 @@ const typeDefs = `#graphql
     id: ID!
     username: String!
     email: String!
+    role: String!
     avatarUrl: String
     isOnline: Boolean
     createdAt: String
