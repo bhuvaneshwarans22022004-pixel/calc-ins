@@ -46,6 +46,19 @@ const messageSchema = new mongoose.Schema(
       ref: 'User',
       default: null,
     },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
+    deletedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
     instaData: {
       url: { type: String, default: '' },
       title: { type: String, default: '' },

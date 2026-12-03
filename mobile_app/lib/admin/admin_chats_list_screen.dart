@@ -63,6 +63,7 @@ class _AdminChatsListScreenState extends State<AdminChatsListScreen> {
     final msg = conv.lastMessage;
     if (msg == null) return 'No messages yet';
     final prefix = msg.sender.username.isNotEmpty ? '${msg.sender.username}: ' : '';
+    if (msg.isDeleted) return '$prefix🗑️ Deleted ${msg.messageType.toLowerCase()}';
     if (msg.isHidden) return '$prefix🙈 Hidden ${msg.messageType.toLowerCase()}';
     if (msg.isViewOnce) return '$prefix' '1️⃣ View Once ${msg.messageType.toLowerCase()}';
     if (msg.messageType == 'IMAGE') return '$prefix📷 Photo';

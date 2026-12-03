@@ -11,14 +11,24 @@ import 'insta_preview_card.dart';
 class MessageBubble extends StatelessWidget {
   final MessageModel message;
   final bool isMe;
+  final bool isSelectionMode;
+  final bool isSelected;
+  final VoidCallback? onToggleSelect;
   final Future<void> Function(MessageModel message)? onHideMedia;
+  final Future<void> Function(MessageModel message)? onUnhideMedia;
+  final Future<void> Function(MessageModel message)? onDeleteMessage;
   final Future<void> Function(MessageModel message)? onMarkViewOnceViewed;
 
   const MessageBubble({
     super.key,
     required this.message,
     required this.isMe,
+    this.isSelectionMode = false,
+    this.isSelected = false,
+    this.onToggleSelect,
     this.onHideMedia,
+    this.onUnhideMedia,
+    this.onDeleteMessage,
     this.onMarkViewOnceViewed,
   });
 
@@ -62,6 +72,10 @@ class MessageBubble extends StatelessWidget {
   }
 
   Future<void> _openMedia(BuildContext context) async {
+    if (isSelectionMode) {
+      onToggleSelect?.call();
+      return;
+    }
     if (message.isHidden || message.mediaUrl.isEmpty) return;
 
     if (message.isViewOnce) {
@@ -96,11 +110,13 @@ class MessageBubble extends StatelessWidget {
                 videoUrl: url,
                 isViewOnce: isViewOnce,
                 onHide: onHideMedia != null ? () => onHideMedia!(message) : null,
+                onDelete: onDeleteMessage != null ? () => onDeleteMessage!(message) : null,
               )
             : PhotoViewScreen(
                 imageUrl: url,
                 isViewOnce: isViewOnce,
                 onHide: onHideMedia != null ? () => onHideMedia!(message) : null,
+                onDelete: onDeleteMessage != null ? () => onDeleteMessage!(message) : null,
               ),
       ),
     );
@@ -128,14 +144,57 @@ class MessageBubble extends StatelessWidget {
             child: const Icon(Icons.visibility_off, size: 16, color: Colors.white70),
           ),
           const SizedBox(width: 8),
-          const Text(
-            'Media hidden',
-            style: TextStyle(
-              color: Colors.white70,
-              fontStyle: FontStyle.italic,
-              fontSize: 14,
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Media hidden',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontStyle: FontStyle.italic,
+                  fontSize: 14,
+                ),
+              ),
+              if (message.hiddenBy != null)
+                Text(
+                  'by ${message.hiddenBy!.username}',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.55),
+                    fontSize: 11,
+                  ),
+                ),
+            ],
           ),
+          if (onUnhideMedia != null) ...[
+            const SizedBox(width: 10),
+            InkWell(
+              onTap: isSelectionMode ? onToggleSelect : () => onUnhideMedia!(message),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.amberAccent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.6)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.visibility_rounded, size: 14, color: Colors.amberAccent),
+                    SizedBox(width: 4),
+                    Text(
+                      'Unhide',
+                      style: TextStyle(
+                        color: Colors.amberAccent,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       );
     } else if (_isMedia && message.isViewOnce && message.isViewed) {
@@ -330,14 +389,14 @@ class MessageBubble extends StatelessWidget {
     }
 
     final actionButtons = <Widget>[
-      if (showHideButton && onHideMedia != null)
+      if (showHideButton && onHideMedia != null && !isSelectionMode)
         _ActionChipButton(
           icon: Icons.visibility_off_rounded,
           color: Colors.amberAccent,
           tooltip: 'Hide for both users',
           onTap: () => onHideMedia!(message),
         ),
-      if (canForward) ...[
+      if (canForward && !isSelectionMode) ...[
         const SizedBox(height: 4),
         _ActionChipButton(
           icon: Icons.forward_rounded,
@@ -346,87 +405,119 @@ class MessageBubble extends StatelessWidget {
           onTap: () => _forwardMessage(context),
         ),
       ],
+      if (onDeleteMessage != null && !isSelectionMode) ...[
+        const SizedBox(height: 4),
+        _ActionChipButton(
+          icon: Icons.delete_outline_rounded,
+          color: Colors.redAccent,
+          tooltip: 'Delete',
+          onTap: () => onDeleteMessage!(message),
+        ),
+      ],
     ];
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Column(
-        crossAxisAlignment:
-            isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (isMe && actionButtons.isNotEmpty) ...[
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: actionButtons,
-                ),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: GestureDetector(
-                  onLongPress: canForward ? () => _forwardMessage(context) : null,
-                  child: Container(
-                    padding: isFullCard
-                        ? const EdgeInsets.all(3)
-                        : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      gradient: (!isFullCard && isMe)
-                          ? const LinearGradient(
-                              colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            )
-                          : null,
-                      color: isFullCard
-                          ? Colors.transparent
-                          : (isMe ? null : const Color(0xFF1E293B)),
-                      border: (!isFullCard && !isMe)
-                          ? Border.all(color: Colors.white.withValues(alpha: 0.07))
-                          : null,
-                      borderRadius: BorderRadius.only(
-                        topLeft: const Radius.circular(18),
-                        topRight: const Radius.circular(18),
-                        bottomLeft: Radius.circular(isMe ? 18 : 4),
-                        bottomRight: Radius.circular(isMe ? 4 : 18),
-                      ),
-                      boxShadow: isFullCard
-                          ? null
-                          : [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.2),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                    ),
-                    child: messageContent,
-                  ),
+    return GestureDetector(
+      onTap: isSelectionMode ? onToggleSelect : null,
+      onLongPress: onToggleSelect,
+      child: Container(
+        color: isSelected
+            ? const Color(0xFF6366F1).withValues(alpha: 0.18)
+            : Colors.transparent,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          children: [
+            if (isSelectionMode)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Icon(
+                  isSelected
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  color: isSelected ? const Color(0xFF818CF8) : Colors.white38,
+                  size: 22,
                 ),
               ),
-              if (!isMe && actionButtons.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: actionButtons,
-                ),
-              ],
-            ],
-          ),
-          if (!(message.messageType == 'IMAGE' && !message.isHidden && !message.isViewOnce))
-            Padding(
-              padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
-              child: Text(
-                timeStr,
-                style: TextStyle(
-                  color: Colors.grey[500],
-                  fontSize: 10,
-                ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment:
+                    isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (isMe && actionButtons.isNotEmpty) ...[
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: actionButtons,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Container(
+                          padding: isFullCard
+                              ? const EdgeInsets.all(3)
+                              : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            gradient: (!isFullCard && isMe)
+                                ? const LinearGradient(
+                                    colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  )
+                                : null,
+                            color: isFullCard
+                                ? Colors.transparent
+                                : (isMe ? null : const Color(0xFF1E293B)),
+                            border: (!isFullCard && !isMe)
+                                ? Border.all(color: Colors.white.withValues(alpha: 0.07))
+                                : null,
+                            borderRadius: BorderRadius.only(
+                              topLeft: const Radius.circular(18),
+                              topRight: const Radius.circular(18),
+                              bottomLeft: Radius.circular(isMe ? 18 : 4),
+                              bottomRight: Radius.circular(isMe ? 4 : 18),
+                            ),
+                            boxShadow: isFullCard
+                                ? null
+                                : [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.2),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                          ),
+                          child: messageContent,
+                        ),
+                      ),
+                      if (!isMe && actionButtons.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: actionButtons,
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (!(message.messageType == 'IMAGE' &&
+                      !message.isHidden &&
+                      !message.isViewOnce))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
+                      child: Text(
+                        timeStr,
+                        style: TextStyle(
+                          color: Colors.grey[500],
+                          fontSize: 10,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -40,6 +40,8 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isLoading = true;
   bool _isUploadingPhoto = false;
   bool _showScrollToBottom = false;
+  bool _selectionMode = false;
+  final Set<String> _selectedIds = {};
   late bool _otherIsOnline;
 
   @override
@@ -94,6 +96,23 @@ class _ChatScreenState extends State<ChatScreen> {
         });
       }
     };
+
+    socketService.onMessagesDeleted = (data) {
+      if (data['conversationId'] == widget.conversation.id && mounted) {
+        final deleteAll = data['deleteAll'] == true;
+        final rawIds = data['messageIds'] as List? ?? [];
+        final deletedSet = rawIds.map((e) => e.toString()).toSet();
+        setState(() {
+          if (deleteAll) {
+            _messages.clear();
+          } else {
+            _messages.removeWhere((m) => deletedSet.contains(m.id));
+          }
+          _selectedIds.removeAll(deletedSet);
+          if (_messages.isEmpty) _selectionMode = false;
+        });
+      }
+    };
   }
 
   @override
@@ -101,6 +120,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final socketService = context.read<SocketService>();
     socketService.onMessageReceived = null;
     socketService.onMediaUpdated = null;
+    socketService.onMessagesDeleted = null;
     socketService.onUserStatusChanged = null;
     socketService.leaveConversation(widget.conversation.id);
     _textController.dispose();
@@ -214,6 +234,137 @@ class _ChatScreenState extends State<ChatScreen> {
         _messages = _messages.map((m) => m.id == updated.id ? updated : m).toList();
       });
     }
+  }
+
+  Future<void> _unhideMedia(MessageModel message) async {
+    final auth = context.read<AuthService>();
+    final client = GraphQLService.getClient(token: auth.token);
+
+    final result = await client.mutate(
+      MutationOptions(
+        document: gql(GraphQLService.unhideMediaMutation),
+        variables: {'messageId': message.id},
+      ),
+    );
+
+    if (!result.hasException && result.data != null && mounted) {
+      final updated = MessageModel.fromJson(result.data!['unhideMedia']);
+      setState(() {
+        _messages = _messages.map((m) => m.id == updated.id ? updated : m).toList();
+      });
+    }
+  }
+
+  Future<bool> _confirmDelete(String title, String body) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E293B),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(title, style: const TextStyle(color: Colors.white)),
+        content: Text(body, style: TextStyle(color: Colors.grey[300])),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _executeDelete({List<String>? messageIds, bool deleteAll = false}) async {
+    final auth = context.read<AuthService>();
+    final client = GraphQLService.getClient(token: auth.token);
+
+    final result = await client.mutate(
+      MutationOptions(
+        document: gql(GraphQLService.deleteMessagesMutation),
+        variables: {
+          'conversationId': widget.conversation.id,
+          'messageIds': messageIds,
+          'deleteAll': deleteAll,
+        },
+      ),
+    );
+
+    if (!result.hasException && mounted) {
+      setState(() {
+        if (deleteAll) {
+          _messages.clear();
+        } else if (messageIds != null) {
+          final idSet = messageIds.toSet();
+          _messages.removeWhere((m) => idSet.contains(m.id));
+        }
+        _selectedIds.clear();
+        _selectionMode = false;
+      });
+    }
+  }
+
+  Future<void> _deleteSingleMessage(MessageModel message) async {
+    final ok = await _confirmDelete(
+      'Delete Message?',
+      'This will remove it from this chat.',
+    );
+    if (ok) {
+      await _executeDelete(messageIds: [message.id]);
+    }
+  }
+
+  Future<void> _deleteSelectedMessages() async {
+    if (_selectedIds.isEmpty) return;
+    final count = _selectedIds.length;
+    final ok = await _confirmDelete(
+      'Delete $count Message${count == 1 ? '' : 's'}?',
+      'Selected messages and media will be removed from this chat.',
+    );
+    if (ok) {
+      await _executeDelete(messageIds: _selectedIds.toList());
+    }
+  }
+
+  Future<void> _deleteAllMessages() async {
+    if (_messages.isEmpty) return;
+    final ok = await _confirmDelete(
+      'Delete All Messages?',
+      'All messages, photos, and videos in this chat will be cleared.',
+    );
+    if (ok) {
+      await _executeDelete(deleteAll: true);
+    }
+  }
+
+  void _toggleSelection(MessageModel msg) {
+    setState(() {
+      _selectionMode = true;
+      if (_selectedIds.contains(msg.id)) {
+        _selectedIds.remove(msg.id);
+        if (_selectedIds.isEmpty) _selectionMode = false;
+      } else {
+        _selectedIds.add(msg.id);
+      }
+    });
+  }
+
+  void _selectAllMessages() {
+    setState(() {
+      _selectionMode = true;
+      if (_selectedIds.length == _messages.length) {
+        _selectedIds.clear();
+        _selectionMode = false;
+      } else {
+        _selectedIds
+          ..clear()
+          ..addAll(_messages.map((m) => m.id));
+      }
+    });
   }
 
   Future<void> _uploadAndSendMedia(
@@ -577,110 +728,169 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFF080D1A),
-      appBar: AppBar(
-        titleSpacing: 0,
-        elevation: 0,
-        backgroundColor: const Color(0xFF111827),
-        title: Row(
-          children: [
-            Stack(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                    ),
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    widget.otherUser.username.isNotEmpty
-                        ? widget.otherUser.username[0].toUpperCase()
-                        : '?',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
+      appBar: _selectionMode
+          ? AppBar(
+              backgroundColor: const Color(0xFF1E1B4B),
+              leading: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white),
+                onPressed: () {
+                  setState(() {
+                    _selectionMode = false;
+                    _selectedIds.clear();
+                  });
+                },
+              ),
+              title: Text(
+                '${_selectedIds.length} selected',
+                style: const TextStyle(color: Colors.white, fontSize: 17),
+              ),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.select_all_rounded, color: Colors.white),
+                  tooltip: 'Select All',
+                  onPressed: _selectAllMessages,
                 ),
-                Positioned(
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    width: 11,
-                    height: 11,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _otherIsOnline ? Colors.greenAccent : Colors.grey,
-                      border: Border.all(color: const Color(0xFF111827), width: 2),
-                    ),
-                  ),
+                IconButton(
+                  icon: const Icon(Icons.delete_rounded, color: Colors.redAccent),
+                  tooltip: 'Delete Selected',
+                  onPressed: _selectedIds.isEmpty ? null : _deleteSelectedMessages,
                 ),
               ],
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            )
+          : AppBar(
+              titleSpacing: 0,
+              elevation: 0,
+              backgroundColor: const Color(0xFF111827),
+              title: Row(
                 children: [
-                  Text(
-                    widget.otherUser.username,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                    overflow: TextOverflow.ellipsis,
+                  Stack(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                          ),
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          widget.otherUser.username.isNotEmpty
+                              ? widget.otherUser.username[0].toUpperCase()
+                              : '?',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          width: 11,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _otherIsOnline ? Colors.greenAccent : Colors.grey,
+                            border: Border.all(color: const Color(0xFF111827), width: 2),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    _otherIsOnline ? 'Online' : 'Offline',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: _otherIsOnline ? Colors.greenAccent : Colors.grey[400],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.otherUser.username,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          _otherIsOnline ? 'Online' : 'Offline',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: _otherIsOnline ? Colors.greenAccent : Colors.grey[400],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: InkWell(
-              onTap: _startVideoCall,
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF6366F1).withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: const Color(0xFF818CF8).withValues(alpha: 0.4),
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: InkWell(
+                    onTap: _startVideoCall,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: const Color(0xFF818CF8).withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.videocam_rounded, color: Color(0xFF818CF8), size: 20),
+                          SizedBox(width: 4),
+                          Text(
+                            'Call',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.videocam_rounded, color: Color(0xFF818CF8), size: 20),
-                    SizedBox(width: 4),
-                    Text(
-                      'Call',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, color: Colors.white70),
+                  color: const Color(0xFF1E293B),
+                  onSelected: (value) {
+                    if (value == 'select') {
+                      setState(() => _selectionMode = true);
+                    } else if (value == 'select_all') {
+                      _selectAllMessages();
+                    } else if (value == 'delete_all') {
+                      _deleteAllMessages();
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'select',
+                      child: Text('Select Messages', style: TextStyle(color: Colors.white)),
+                    ),
+                    PopupMenuItem(
+                      value: 'select_all',
+                      child: Text('Select All Messages', style: TextStyle(color: Colors.white)),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete_all',
+                      child: Text(
+                        'Delete All Messages',
+                        style: TextStyle(color: Colors.redAccent),
                       ),
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
-          ),
-        ],
-      ),
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -796,7 +1006,12 @@ class _ChatScreenState extends State<ChatScreen> {
                                     MessageBubble(
                                       message: msg,
                                       isMe: isMe,
+                                      isSelectionMode: _selectionMode,
+                                      isSelected: _selectedIds.contains(msg.id),
+                                      onToggleSelect: () => _toggleSelection(msg),
                                       onHideMedia: _hideMedia,
+                                      onUnhideMedia: _unhideMedia,
+                                      onDeleteMessage: _deleteSingleMessage,
                                       onMarkViewOnceViewed: _markViewOnceViewed,
                                     ),
                                   ],

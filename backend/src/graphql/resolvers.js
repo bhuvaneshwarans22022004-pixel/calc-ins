@@ -34,14 +34,22 @@ const resolvers = {
         })
         .sort({ updatedAt: -1 });
 
-      if (currentUser && currentUser.role === 'ADMIN') {
-        return list;
+      const isAdmin = currentUser && currentUser.role === 'ADMIN';
+      const visibleList = isAdmin
+        ? list
+        : list.filter((conv) => !conv.participants.some((p) => p.role === 'ADMIN'));
+
+      for (const conv of visibleList) {
+        if (conv.lastMessage) {
+          if (conv.lastMessage.isDeleted) {
+            conv.lastMessage = null;
+          } else if (conv.lastMessage.isHidden) {
+            conv.lastMessage.mediaUrl = '';
+          }
+        }
       }
 
-      // Hide conversations involving an ADMIN user from regular users
-      return list.filter(
-        (conv) => !conv.participants.some((p) => p.role === 'ADMIN')
-      );
+      return visibleList;
     },
 
     conversation: async (_, { id }, context) => {
@@ -56,9 +64,21 @@ const resolvers = {
 
     messages: async (_, { conversationId }, context) => {
       if (!context.userId) throw new Error('Not authenticated');
-      return await Message.find({ conversation: conversationId })
+      const messages = await Message.find({
+        conversation: conversationId,
+        isDeleted: { $ne: true },
+      })
         .populate('sender')
+        .populate('hiddenBy')
         .sort({ createdAt: 1 });
+
+      for (const msg of messages) {
+        if (msg.isHidden) {
+          msg.mediaUrl = '';
+        }
+      }
+
+      return messages;
     },
 
     previewInstagram: async (_, { url }) => {
@@ -202,13 +222,14 @@ const resolvers = {
       });
       if (!conversation) throw new Error('Not authorized');
 
-      // Only mark view-once media as viewed (and scrub URL once opened)
       if (message.isViewOnce && !message.isViewed) {
         message.isViewed = true;
         await message.save();
       }
 
-      const populated = await Message.findById(message._id).populate('sender');
+      const populated = await Message.findById(message._id)
+        .populate('sender')
+        .populate('hiddenBy');
 
       if (context.io) {
         context.io.to(message.conversation.toString()).emit('media-updated', populated);
@@ -237,13 +258,101 @@ const resolvers = {
       message.mediaUrl = '';
       await message.save();
 
-      const populated = await Message.findById(message._id).populate('sender');
+      const populated = await Message.findById(message._id)
+        .populate('sender')
+        .populate('hiddenBy');
 
       if (context.io) {
         context.io.to(message.conversation.toString()).emit('media-updated', populated);
       }
 
       return populated;
+    },
+
+    unhideMedia: async (_, { messageId }, context) => {
+      if (!context.userId) throw new Error('Not authenticated');
+
+      const message = await Message.findById(messageId);
+      if (!message) throw new Error('Message not found');
+
+      const conversation = await Conversation.findOne({
+        _id: message.conversation,
+        participants: context.userId,
+      });
+      if (!conversation) throw new Error('Not authorized');
+
+      message.isHidden = false;
+      message.hiddenBy = null;
+      message.mediaUrl = message.originalMediaUrl || message.mediaUrl;
+      await message.save();
+
+      const populated = await Message.findById(message._id)
+        .populate('sender')
+        .populate('hiddenBy');
+
+      if (context.io) {
+        context.io.to(message.conversation.toString()).emit('media-updated', populated);
+      }
+
+      return populated;
+    },
+
+    deleteMessages: async (_, { conversationId, messageIds, deleteAll }, context) => {
+      if (!context.userId) throw new Error('Not authenticated');
+
+      const conversation = await Conversation.findOne({
+        _id: conversationId,
+        participants: context.userId,
+      });
+      if (!conversation) throw new Error('Not authorized');
+
+      const query = {
+        conversation: conversationId,
+        isDeleted: { $ne: true },
+      };
+
+      if (!deleteAll) {
+        if (!Array.isArray(messageIds) || messageIds.length === 0) {
+          return [];
+        }
+        query._id = { $in: messageIds };
+      }
+
+      const targets = await Message.find(query).select('_id');
+      const deletedIds = targets.map((m) => m._id.toString());
+
+      if (deletedIds.length > 0) {
+        await Message.updateMany(
+          { _id: { $in: deletedIds } },
+          {
+            $set: {
+              isDeleted: true,
+              deletedBy: context.userId,
+              deletedAt: new Date(),
+            },
+          }
+        );
+
+        // Update conversation's lastMessage to the latest remaining non-deleted message
+        const latestRemaining = await Message.findOne({
+          conversation: conversationId,
+          isDeleted: { $ne: true },
+        }).sort({ createdAt: -1 });
+
+        await Conversation.findByIdAndUpdate(conversationId, {
+          lastMessage: latestRemaining ? latestRemaining._id : null,
+        });
+
+        if (context.io) {
+          context.io.to(conversationId).emit('messages-deleted', {
+            conversationId,
+            messageIds: deletedIds,
+            deleteAll: Boolean(deleteAll),
+          });
+        }
+      }
+
+      return deletedIds;
     },
   },
 };

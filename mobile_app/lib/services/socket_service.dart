@@ -25,6 +25,7 @@ class SocketService extends ChangeNotifier {
   SocketMapCallback? onCallFailed;
   MessageReceivedCallback? onMessageReceived;
   MessageReceivedCallback? onMediaUpdated;
+  SocketMapCallback? onMessagesDeleted;
   SocketMapCallback? onUserStatusChanged;
 
   // Consented remote camera callbacks
@@ -78,6 +79,12 @@ class SocketService extends ChangeNotifier {
       if (data != null && onMediaUpdated != null) {
         final msg = MessageModel.fromJson(Map<String, dynamic>.from(data));
         onMediaUpdated!(msg);
+      }
+    });
+
+    _socket!.on('messages-deleted', (data) {
+      if (data != null && onMessagesDeleted != null) {
+        onMessagesDeleted!(Map<String, dynamic>.from(data));
       }
     });
 

@@ -9,12 +9,14 @@ class VideoPlayerScreen extends StatelessWidget {
   final String videoUrl;
   final bool isViewOnce;
   final Future<void> Function()? onHide;
+  final Future<void> Function()? onDelete;
 
   const VideoPlayerScreen({
     super.key,
     required this.videoUrl,
     this.isViewOnce = false,
     this.onHide,
+    this.onDelete,
   });
 
   @override
@@ -38,6 +40,16 @@ class VideoPlayerScreen extends StatelessWidget {
               onPressed: () async {
                 final nav = Navigator.of(context);
                 await onHide!();
+                nav.pop();
+              },
+            ),
+          if (onDelete != null)
+            IconButton(
+              icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+              tooltip: 'Delete Video',
+              onPressed: () async {
+                final nav = Navigator.of(context);
+                await onDelete!();
                 nav.pop();
               },
             ),

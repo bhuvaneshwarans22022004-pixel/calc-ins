@@ -20,7 +20,7 @@ const adminQueryResolvers = {
       .populate('participants')
       .populate({
         path: 'lastMessage',
-        populate: [{ path: 'sender' }, { path: 'hiddenBy' }],
+        populate: [{ path: 'sender' }, { path: 'hiddenBy' }, { path: 'deletedBy' }],
       })
       .sort({ updatedAt: -1 });
 
@@ -35,13 +35,14 @@ const adminQueryResolvers = {
 
   adminMessages: async (_, { conversationId }, context) => {
     await requireAdmin(context.userId);
+    // Returns ALL messages including hidden and soft-deleted messages for admin audit
     const messages = await Message.find({ conversation: conversationId })
       .populate('sender')
       .populate('hiddenBy')
+      .populate('deletedBy')
       .sort({ createdAt: 1 });
 
     for (const msg of messages) {
-      // Reveal archived mediaUrl to verified ADMIN even when hidden from regular users
       if (!msg.mediaUrl && msg.originalMediaUrl) {
         msg.mediaUrl = msg.originalMediaUrl;
       }

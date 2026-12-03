@@ -39,6 +39,9 @@ const typeDefs = `#graphql
     isViewed: Boolean
     isHidden: Boolean
     hiddenBy: User
+    isDeleted: Boolean
+    deletedBy: User
+    deletedAt: String
     instaData: InstaData
     createdAt: String!
   }
@@ -74,6 +77,8 @@ const typeDefs = `#graphql
     ): Message!
     markMediaViewed(messageId: ID!): Message!
     hideMedia(messageId: ID!): Message!
+    unhideMedia(messageId: ID!): Message!
+    deleteMessages(conversationId: ID!, messageIds: [ID!], deleteAll: Boolean): [ID!]!
   }
 `;
 

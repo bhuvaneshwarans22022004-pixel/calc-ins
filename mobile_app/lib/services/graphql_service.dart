@@ -251,6 +251,33 @@ class GraphQLService {
     }
   ''';
 
+  static const String unhideMediaMutation = r'''
+    mutation UnhideMedia($messageId: ID!) {
+      unhideMedia(messageId: $messageId) {
+        id
+        conversation
+        content
+        mediaUrl
+        messageType
+        isViewOnce
+        isViewed
+        isHidden
+        createdAt
+        sender {
+          id
+          username
+          avatarUrl
+        }
+      }
+    }
+  ''';
+
+  static const String deleteMessagesMutation = r'''
+    mutation DeleteMessages($conversationId: ID!, $messageIds: [ID!], $deleteAll: Boolean) {
+      deleteMessages(conversationId: $conversationId, messageIds: $messageIds, deleteAll: $deleteAll)
+    }
+  ''';
+
   // Admin Audit Queries
   static const String adminConversationsQuery = r'''
     query AdminConversations {
@@ -273,12 +300,17 @@ class GraphQLService {
           isViewOnce
           isViewed
           isHidden
+          isDeleted
           createdAt
           sender {
             id
             username
           }
           hiddenBy {
+            id
+            username
+          }
+          deletedBy {
             id
             username
           }
@@ -298,6 +330,7 @@ class GraphQLService {
         isViewOnce
         isViewed
         isHidden
+        isDeleted
         createdAt
         sender {
           id
@@ -306,6 +339,10 @@ class GraphQLService {
           avatarUrl
         }
         hiddenBy {
+          id
+          username
+        }
+        deletedBy {
           id
           username
         }

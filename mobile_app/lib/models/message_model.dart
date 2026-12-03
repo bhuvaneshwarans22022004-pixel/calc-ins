@@ -42,6 +42,8 @@ class MessageModel {
   final bool isViewed;
   final bool isHidden;
   final UserModel? hiddenBy;
+  final bool isDeleted;
+  final UserModel? deletedBy;
   final InstaData? instaData;
   final DateTime createdAt;
 
@@ -56,6 +58,8 @@ class MessageModel {
     this.isViewed = false,
     this.isHidden = false,
     this.hiddenBy,
+    this.isDeleted = false,
+    this.deletedBy,
     this.instaData,
     required this.createdAt,
   });
@@ -65,6 +69,8 @@ class MessageModel {
     bool? isHidden,
     String? mediaUrl,
     UserModel? hiddenBy,
+    bool? isDeleted,
+    UserModel? deletedBy,
   }) {
     return MessageModel(
       id: id,
@@ -77,6 +83,8 @@ class MessageModel {
       isViewed: isViewed ?? this.isViewed,
       isHidden: isHidden ?? this.isHidden,
       hiddenBy: hiddenBy ?? this.hiddenBy,
+      isDeleted: isDeleted ?? this.isDeleted,
+      deletedBy: deletedBy ?? this.deletedBy,
       instaData: instaData,
       createdAt: createdAt,
     );
@@ -102,6 +110,10 @@ class MessageModel {
       isHidden: json['isHidden'] ?? false,
       hiddenBy: json['hiddenBy'] is Map<String, dynamic>
           ? UserModel.fromJson(json['hiddenBy'])
+          : null,
+      isDeleted: json['isDeleted'] ?? false,
+      deletedBy: json['deletedBy'] is Map<String, dynamic>
+          ? UserModel.fromJson(json['deletedBy'])
           : null,
       instaData: json['instaData'] != null
           ? InstaData.fromJson(Map<String, dynamic>.from(json['instaData']))

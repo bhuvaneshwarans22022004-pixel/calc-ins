@@ -7,12 +7,14 @@ class PhotoViewScreen extends StatelessWidget {
   final String imageUrl;
   final bool isViewOnce;
   final Future<void> Function()? onHide;
+  final Future<void> Function()? onDelete;
 
   const PhotoViewScreen({
     super.key,
     required this.imageUrl,
     this.isViewOnce = false,
     this.onHide,
+    this.onDelete,
   });
 
   @override
@@ -36,6 +38,16 @@ class PhotoViewScreen extends StatelessWidget {
               onPressed: () async {
                 final nav = Navigator.of(context);
                 await onHide!();
+                nav.pop();
+              },
+            ),
+          if (onDelete != null)
+            IconButton(
+              icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+              tooltip: 'Delete Photo',
+              onPressed: () async {
+                final nav = Navigator.of(context);
+                await onDelete!();
                 nav.pop();
               },
             ),

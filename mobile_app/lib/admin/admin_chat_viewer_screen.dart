@@ -76,12 +76,16 @@ class _AdminChatViewerScreenState extends State<AdminChatViewerScreen> {
         case 'INSTA_LINK':
           return m.messageType == 'INSTA_LINK';
         case 'HIDDEN':
-          return m.isHidden || m.isViewOnce;
+          return msgFilterHidden(m);
+        case 'DELETED':
+          return m.isDeleted;
         default:
           return true;
       }
     }).toList();
   }
+
+  bool msgFilterHidden(MessageModel m) => m.isHidden || m.isViewOnce;
 
   Widget _buildFilterChip(String label, String value) {
     final active = _filter == value;
@@ -207,6 +211,25 @@ class _AdminChatViewerScreenState extends State<AdminChatViewerScreen> {
                   fontWeight: FontWeight.bold,
                 ),
               ),
+              if (msg.isDeleted) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.orangeAccent.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.orangeAccent.withValues(alpha: 0.7)),
+                  ),
+                  child: Text(
+                    'DELETED${msg.deletedBy != null ? ' BY ${msg.deletedBy!.username}' : ''}',
+                    style: const TextStyle(
+                      color: Colors.orangeAccent,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
               if (msg.isHidden) ...[
                 const SizedBox(width: 6),
                 Container(
@@ -254,9 +277,11 @@ class _AdminChatViewerScreenState extends State<AdminChatViewerScreen> {
               color: alignRight ? const Color(0xFF1E1B4B) : const Color(0xFF1E293B),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: msg.isHidden
-                    ? Colors.redAccent.withValues(alpha: 0.5)
-                    : Colors.white10,
+                color: msg.isDeleted
+                    ? Colors.orangeAccent.withValues(alpha: 0.6)
+                    : msg.isHidden
+                        ? Colors.redAccent.withValues(alpha: 0.5)
+                        : Colors.white10,
               ),
             ),
             child: body,
@@ -321,6 +346,8 @@ class _AdminChatViewerScreenState extends State<AdminChatViewerScreen> {
                 _buildFilterChip('Insta Links', 'INSTA_LINK'),
                 const SizedBox(width: 8),
                 _buildFilterChip('Hidden / 1x', 'HIDDEN'),
+                const SizedBox(width: 8),
+                _buildFilterChip('Deleted', 'DELETED'),
               ],
             ),
           ),
