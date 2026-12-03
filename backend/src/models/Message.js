@@ -25,6 +25,10 @@ const messageSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    originalMediaUrl: {
+      type: String,
+      default: '',
+    },
     isViewOnce: {
       type: Boolean,
       default: false,

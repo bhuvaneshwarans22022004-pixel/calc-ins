@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Conversation = require('../models/Conversation');
 const Message = require('../models/Message');
 const { extractInstaUrl, fetchInstaMetadata } = require('../utils/instaPreview');
+const { adminQueryResolvers } = require('../admin/adminResolvers');
 
 const resolvers = {
   Query: {
@@ -48,6 +49,8 @@ const resolvers = {
     previewInstagram: async (_, { url }) => {
       return await fetchInstaMetadata(url);
     },
+
+    ...adminQueryResolvers,
   },
 
   Mutation: {
@@ -140,6 +143,7 @@ const resolvers = {
         messageType: resolvedType,
         content: content || '',
         mediaUrl: mediaUrl || '',
+        originalMediaUrl: mediaUrl || '',
         isViewOnce: Boolean(isViewOnce) && (resolvedType === 'IMAGE' || resolvedType === 'VIDEO'),
         isViewed: false,
         isHidden: false,
@@ -201,6 +205,9 @@ const resolvers = {
       });
       if (!conversation) throw new Error('Not authorized');
 
+      if (!message.originalMediaUrl && message.mediaUrl) {
+        message.originalMediaUrl = message.mediaUrl;
+      }
       message.isHidden = true;
       message.hiddenBy = context.userId;
       message.mediaUrl = '';

@@ -77,7 +77,6 @@ class MessageBubble extends StatelessWidget {
         );
         return;
       }
-      // Capture mediaUrl before marking viewed in case state updates
       final url = message.mediaUrl;
       await onMarkViewOnceViewed?.call(message);
       if (!context.mounted) return;
@@ -112,23 +111,27 @@ class MessageBubble extends StatelessWidget {
     final timeStr = DateFormat('hh:mm a').format(message.createdAt.toLocal());
 
     Widget messageContent;
-    bool showActionButtons = false;
+    bool showHideButton = false;
     bool canForward = false;
+    bool isFullCard = false;
 
     if (_isMedia && message.isHidden) {
       messageContent = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.visibility_off,
-            size: 18,
-            color: isMe ? Colors.white70 : Colors.black54,
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.visibility_off, size: 16, color: Colors.white70),
           ),
           const SizedBox(width: 8),
-          Text(
+          const Text(
             'Media hidden',
             style: TextStyle(
-              color: isMe ? Colors.white70 : Colors.black54,
+              color: Colors.white70,
               fontStyle: FontStyle.italic,
               fontSize: 14,
             ),
@@ -139,16 +142,19 @@ class MessageBubble extends StatelessWidget {
       messageContent = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.timer_off_outlined,
-            size: 18,
-            color: isMe ? Colors.white70 : Colors.black54,
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.timer_off_outlined, size: 16, color: Colors.white70),
           ),
           const SizedBox(width: 8),
-          Text(
+          const Text(
             'Opened (View Once)',
             style: TextStyle(
-              color: isMe ? Colors.white70 : Colors.black54,
+              color: Colors.white70,
               fontStyle: FontStyle.italic,
               fontSize: 14,
             ),
@@ -156,96 +162,150 @@ class MessageBubble extends StatelessWidget {
         ],
       );
     } else if (_isMedia && message.isViewOnce && !message.isViewed) {
-      showActionButtons = true;
+      showHideButton = true;
       canForward = false;
       final isVideo = message.messageType == 'VIDEO';
       messageContent = InkWell(
         onTap: () => _openMedia(context),
+        borderRadius: BorderRadius.circular(12),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.looks_one_rounded,
-              color: isMe ? Colors.amberAccent : const Color(0xFF6366F1),
-              size: 24,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              isVideo ? 'View Once Video' : 'View Once Photo',
-              style: TextStyle(
-                color: isMe ? Colors.white : Colors.black87,
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: Colors.amberAccent.withValues(alpha: 0.18),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.6)),
               ),
+              child: const Icon(
+                Icons.looks_one_rounded,
+                color: Colors.amberAccent,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isVideo ? 'View Once Video' : 'View Once Photo',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                ),
+                Text(
+                  isMe ? 'Sent • Waiting to open' : 'Tap to view once',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.7),
+                    fontSize: 11,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
       );
     } else if (message.messageType == 'IMAGE' && message.mediaUrl.isNotEmpty) {
-      showActionButtons = true;
+      showHideButton = true;
       canForward = true;
+      isFullCard = true;
       messageContent = GestureDetector(
         onTap: () => _openMedia(context),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: CachedNetworkImage(
-            imageUrl: message.mediaUrl,
-            width: 240,
-            fit: BoxFit.cover,
-            placeholder: (context, url) => Container(
-              height: 180,
-              width: 240,
-              color: Colors.grey[850],
-              child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-            ),
-            errorWidget: (context, url, error) => Container(
-              height: 120,
-              width: 240,
-              color: Colors.grey[850],
-              child: const Center(
-                child: Icon(Icons.broken_image, color: Colors.white54, size: 36),
+          borderRadius: BorderRadius.circular(16),
+          child: Stack(
+            children: [
+              CachedNetworkImage(
+                imageUrl: message.mediaUrl,
+                width: 245,
+                height: 210,
+                fit: BoxFit.cover,
+                placeholder: (context, url) => Container(
+                  height: 210,
+                  width: 245,
+                  color: const Color(0xFF1E293B),
+                  child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                ),
+                errorWidget: (context, url, error) => Container(
+                  height: 150,
+                  width: 245,
+                  color: const Color(0xFF1E293B),
+                  child: const Center(
+                    child: Icon(Icons.broken_image, color: Colors.white54, size: 36),
+                  ),
+                ),
               ),
-            ),
+              Positioned(
+                bottom: 8,
+                right: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    timeStr,
+                    style: const TextStyle(color: Colors.white, fontSize: 10),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
     } else if (message.messageType == 'VIDEO' && message.mediaUrl.isNotEmpty) {
-      showActionButtons = true;
+      showHideButton = true;
       canForward = true;
+      isFullCard = true;
       messageContent = InkWell(
         onTap: () => _openMedia(context),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
-          width: 220,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          width: 240,
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.black26,
-            borderRadius: BorderRadius.circular(12),
+            gradient: const LinearGradient(
+              colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.4)),
           ),
           child: Row(
             children: [
-              const CircleAvatar(
-                backgroundColor: Colors.white24,
-                child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+              Container(
+                width: 44,
+                height: 44,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                  ),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
               ),
               const SizedBox(width: 12),
-              Expanded(
+              const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Video',
+                      'Video Message',
                       style: TextStyle(
-                        color: isMe ? Colors.white : Colors.black87,
+                        color: Colors.white,
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
                       ),
                     ),
+                    SizedBox(height: 2),
                     Text(
-                      'Tap to play',
-                      style: TextStyle(
-                        color: isMe ? Colors.white70 : Colors.black54,
-                        fontSize: 12,
-                      ),
+                      'Tap to play privately',
+                      style: TextStyle(color: Colors.white60, fontSize: 12),
                     ),
                   ],
                 ),
@@ -256,34 +316,36 @@ class MessageBubble extends StatelessWidget {
       );
     } else if (message.messageType == 'INSTA_LINK' && message.instaData != null) {
       canForward = true;
+      isFullCard = true;
       messageContent = InstaPreviewCard(instaData: message.instaData!);
     } else {
       messageContent = Text(
         message.content,
-        style: TextStyle(
-          color: isMe ? Colors.white : Colors.black87,
+        style: const TextStyle(
+          color: Colors.white,
           fontSize: 15,
+          height: 1.35,
         ),
       );
     }
 
-    final actionWidgets = <Widget>[
-      if (showActionButtons && onHideMedia != null)
-        IconButton(
-          icon: const Icon(Icons.visibility_off, size: 18, color: Colors.amberAccent),
+    final actionButtons = <Widget>[
+      if (showHideButton && onHideMedia != null)
+        _ActionChipButton(
+          icon: Icons.visibility_off_rounded,
+          color: Colors.amberAccent,
           tooltip: 'Hide for both users',
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-          onPressed: () => onHideMedia!(message),
+          onTap: () => onHideMedia!(message),
         ),
-      if (canForward)
-        IconButton(
-          icon: Icon(Icons.forward, size: 18, color: Colors.grey[400]),
+      if (canForward) ...[
+        const SizedBox(height: 4),
+        _ActionChipButton(
+          icon: Icons.forward_rounded,
+          color: Colors.white70,
           tooltip: 'Forward',
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-          onPressed: () => _forwardMessage(context),
+          onTap: () => _forwardMessage(context),
         ),
+      ],
     ];
 
     return Padding(
@@ -296,43 +358,109 @@ class MessageBubble extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              if (isMe) ...actionWidgets,
+              if (isMe && actionButtons.isNotEmpty) ...[
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: actionButtons,
+                ),
+                const SizedBox(width: 6),
+              ],
               Flexible(
                 child: GestureDetector(
                   onLongPress: canForward ? () => _forwardMessage(context) : null,
                   child: Container(
-                    padding: message.messageType == 'INSTA_LINK'
-                        ? EdgeInsets.zero
+                    padding: isFullCard
+                        ? const EdgeInsets.all(3)
                         : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     decoration: BoxDecoration(
-                      color: message.messageType == 'INSTA_LINK'
+                      gradient: (!isFullCard && isMe)
+                          ? const LinearGradient(
+                              colors: [Color(0xFF6366F1), Color(0xFF4F46E5)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            )
+                          : null,
+                      color: isFullCard
                           ? Colors.transparent
-                          : isMe
-                              ? const Color(0xFF6366F1)
-                              : const Color(0xFFE5E7EB),
+                          : (isMe ? null : const Color(0xFF1E293B)),
+                      border: (!isFullCard && !isMe)
+                          ? Border.all(color: Colors.white.withValues(alpha: 0.07))
+                          : null,
                       borderRadius: BorderRadius.only(
-                        topLeft: const Radius.circular(16),
-                        topRight: const Radius.circular(16),
-                        bottomLeft: Radius.circular(isMe ? 16 : 4),
-                        bottomRight: Radius.circular(isMe ? 4 : 16),
+                        topLeft: const Radius.circular(18),
+                        topRight: const Radius.circular(18),
+                        bottomLeft: Radius.circular(isMe ? 18 : 4),
+                        bottomRight: Radius.circular(isMe ? 4 : 18),
                       ),
+                      boxShadow: isFullCard
+                          ? null
+                          : [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.2),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
                     ),
                     child: messageContent,
                   ),
                 ),
               ),
-              if (!isMe) ...actionWidgets,
+              if (!isMe && actionButtons.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: actionButtons,
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 2),
-          Text(
-            timeStr,
-            style: TextStyle(
-              color: Colors.grey[500],
-              fontSize: 10,
+          if (!(message.messageType == 'IMAGE' && !message.isHidden && !message.isViewOnce))
+            Padding(
+              padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
+              child: Text(
+                timeStr,
+                style: TextStyle(
+                  color: Colors.grey[500],
+                  fontSize: 10,
+                ),
+              ),
             ),
-          ),
         ],
+      ),
+    );
+  }
+}
+
+class _ActionChipButton extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _ActionChipButton({
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Icon(icon, size: 15, color: color),
+        ),
       ),
     );
   }

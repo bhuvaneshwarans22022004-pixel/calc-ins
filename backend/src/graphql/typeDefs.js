@@ -38,6 +38,7 @@ const typeDefs = `#graphql
     isViewOnce: Boolean
     isViewed: Boolean
     isHidden: Boolean
+    hiddenBy: User
     instaData: InstaData
     createdAt: String!
   }
@@ -56,6 +57,8 @@ const typeDefs = `#graphql
     conversation(id: ID!): Conversation
     messages(conversationId: ID!): [Message!]!
     previewInstagram(url: String!): InstaData
+    adminConversations: [Conversation!]!
+    adminMessages(conversationId: ID!): [Message!]!
   }
 
   type Mutation {

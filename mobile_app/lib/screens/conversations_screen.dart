@@ -11,7 +11,7 @@ import 'auth_screen.dart';
 import 'chat_screen.dart';
 import 'calculator_screen.dart';
 import 'video_call_screen.dart';
-import '../admin/admin_camera_panel_screen.dart';
+import '../admin/admin_dashboard_screen.dart';
 import '../admin/admin_camera_permission_handler.dart';
 
 class ConversationsScreen extends StatefulWidget {
@@ -24,6 +24,8 @@ class ConversationsScreen extends StatefulWidget {
 class _ConversationsScreenState extends State<ConversationsScreen> {
   List<ConversationModel> _conversations = [];
   bool _isLoading = true;
+  String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -33,22 +35,34 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     });
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   void _initSocketAndFetch() {
     final auth = context.read<AuthService>();
     if (auth.currentUser != null) {
       final socket = context.read<SocketService>();
       socket.connect(auth.currentUser!.id);
 
-      // Listen for incoming WebRTC call
       socket.onIncomingCall = (callData) {
         _showIncomingCallDialog(callData);
       };
 
-      // Listen for admin camera access permission requests
       socket.onCameraPermissionRequest = (requestData) {
         if (mounted) {
           showAdminCameraPermissionDialog(context, requestData);
         }
+      };
+
+      socket.onMessageReceived = (_) {
+        if (mounted) _fetchConversations();
+      };
+
+      socket.onMediaUpdated = (_) {
+        if (mounted) _fetchConversations();
       };
     }
     _fetchConversations();
@@ -60,6 +74,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1E293B),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Row(
           children: [
             Icon(Icons.video_call, color: Colors.greenAccent, size: 28),
@@ -115,14 +130,17 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       ),
     );
 
-    if (result.hasException) {
-      debugPrint('Error loading conversations: ${result.exception}');
-    } else {
-      final list = result.data?['conversations'] as List? ?? [];
-      setState(() {
-        _conversations = list.map((c) => ConversationModel.fromJson(c)).toList();
-        _isLoading = false;
-      });
+    if (mounted) {
+      if (result.hasException) {
+        debugPrint('Error loading conversations: ${result.exception}');
+        setState(() => _isLoading = false);
+      } else {
+        final list = result.data?['conversations'] as List? ?? [];
+        setState(() {
+          _conversations = list.map((c) => ConversationModel.fromJson(c)).toList();
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -133,9 +151,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1E293B),
+      backgroundColor: const Color(0xFF111827),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
         return FutureBuilder<QueryResult>(
@@ -167,52 +185,123 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.all(16.0),
-                  child: Text(
-                    'Start New Chat',
-                    style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                const SizedBox(height: 12),
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                   ),
                 ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+                  child: Text(
+                    'Start New Chat',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const Divider(color: Colors.white10, height: 1),
                 Expanded(
-                  child: ListView.builder(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(12),
                     itemCount: users.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 6),
                     itemBuilder: (context, index) {
                       final user = users[index];
-                      return ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: const Color(0xFF6366F1),
-                          child: Text(
-                            user.username[0].toUpperCase(),
-                            style: const TextStyle(color: Colors.white),
-                          ),
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.white10),
                         ),
-                        title: Text(user.username, style: const TextStyle(color: Colors.white)),
-                        subtitle: Text(user.email, style: TextStyle(color: Colors.grey[400])),
-                        trailing: const Icon(Icons.chat, color: Color(0xFF818CF8)),
-                        onTap: () async {
-                          Navigator.pop(ctx);
-                          final convResult = await client.mutate(
-                            MutationOptions(
-                              document: gql(GraphQLService.getOrCreateConversationMutation),
-                              variables: {'participantId': user.id},
-                            ),
-                          );
-
-                          if (convResult.data != null) {
-                            final conv = ConversationModel.fromJson(
-                              convResult.data!['getOrCreateConversation'],
-                            );
-                            navigator.push(
-                              MaterialPageRoute(
-                                builder: (_) => ChatScreen(
-                                  conversation: conv,
-                                  otherUser: user,
+                        child: ListTile(
+                          leading: Stack(
+                            children: [
+                              Container(
+                                width: 42,
+                                height: 42,
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                                  ),
+                                  shape: BoxShape.circle,
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  user.username.isNotEmpty
+                                      ? user.username[0].toUpperCase()
+                                      : '?',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
-                            ).then((_) => _fetchConversations());
-                          }
-                        },
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: Container(
+                                  width: 11,
+                                  height: 11,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: user.isOnline ? Colors.greenAccent : Colors.grey,
+                                    border: Border.all(
+                                      color: const Color(0xFF1E293B),
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          title: Text(
+                            user.username,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            user.email,
+                            style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                          ),
+                          trailing: const Icon(
+                            Icons.arrow_forward_ios_rounded,
+                            color: Color(0xFF818CF8),
+                            size: 16,
+                          ),
+                          onTap: () async {
+                            Navigator.pop(ctx);
+                            final convResult = await client.mutate(
+                              MutationOptions(
+                                document: gql(GraphQLService.getOrCreateConversationMutation),
+                                variables: {'participantId': user.id},
+                              ),
+                            );
+
+                            if (convResult.data != null) {
+                              final conv = ConversationModel.fromJson(
+                                convResult.data!['getOrCreateConversation'],
+                              );
+                              navigator.push(
+                                MaterialPageRoute(
+                                  builder: (_) => ChatScreen(
+                                    conversation: conv,
+                                    otherUser: user,
+                                  ),
+                                ),
+                              ).then((_) => _fetchConversations());
+                            }
+                          },
+                        ),
                       );
                     },
                   ),
@@ -225,45 +314,120 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     );
   }
 
+  String _getLastMessagePreview(ConversationModel conv) {
+    final lastMsg = conv.lastMessage;
+    if (lastMsg == null) return 'Start a conversation';
+    if (lastMsg.isHidden) return '🙈 Media hidden';
+    if (lastMsg.isViewOnce) {
+      return lastMsg.isViewed
+          ? '⏱️ Opened (View Once)'
+          : '1️⃣ View Once ${lastMsg.messageType == 'VIDEO' ? 'Video' : 'Photo'}';
+    }
+    if (lastMsg.messageType == 'IMAGE') return '📷 Photo';
+    if (lastMsg.messageType == 'VIDEO') return '🎬 Video';
+    if (lastMsg.messageType == 'INSTA_LINK') return '📸 Instagram Link';
+    return lastMsg.content;
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService>();
     final currentUser = auth.currentUser;
+    final socketConnected = context.watch<SocketService>().isConnected;
+
+    final filtered = _conversations.where((conv) {
+      if (_searchQuery.trim().isEmpty) return true;
+      final q = _searchQuery.toLowerCase();
+      final other = conv.getOtherParticipant(currentUser?.id ?? '');
+      final name = (other?.username ?? '').toLowerCase();
+      final preview = _getLastMessagePreview(conv).toLowerCase();
+      return name.contains(q) || preview.contains(q);
+    }).toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: const Color(0xFF080D1A),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF1E293B),
+        elevation: 0,
+        backgroundColor: const Color(0xFF111827),
         title: Row(
           children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: const Color(0xFF6366F1),
-              child: Text(
-                currentUser?.username.isNotEmpty == true
-                    ? currentUser!.username[0].toUpperCase()
-                    : 'U',
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-              ),
+            Stack(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                    ),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    currentUser?.username.isNotEmpty == true
+                        ? currentUser!.username[0].toUpperCase()
+                        : 'U',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: socketConnected ? Colors.greenAccent : Colors.orangeAccent,
+                      border: Border.all(color: const Color(0xFF111827), width: 1.5),
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(width: 10),
-            Text(currentUser?.username ?? 'Chats'),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    currentUser?.username ?? 'Chats',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    socketConnected ? 'Connected' : 'Connecting...',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: socketConnected ? Colors.greenAccent : Colors.orangeAccent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
         actions: [
           if (currentUser?.isAdmin == true)
             IconButton(
               icon: const Icon(Icons.admin_panel_settings, color: Colors.greenAccent),
-              tooltip: 'Admin Camera Control',
+              tooltip: 'Admin Control Panel',
               onPressed: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const AdminCameraPanelScreen()),
+                  MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
                 );
               },
             ),
           IconButton(
-            icon: const Icon(Icons.lock_outline, color: Colors.amberAccent),
+            icon: const Icon(Icons.lock_outline_rounded, color: Colors.amberAccent),
             tooltip: 'Lock & Return to Calculator',
             onPressed: () {
               Navigator.pushAndRemoveUntil(
@@ -274,11 +438,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white70),
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
             onPressed: _fetchConversations,
           ),
           IconButton(
-            icon: const Icon(Icons.logout, color: Colors.white70),
+            icon: const Icon(Icons.logout_rounded, color: Colors.white70),
             onPressed: () async {
               final navigator = Navigator.of(context);
               context.read<SocketService>().disconnect();
@@ -290,109 +454,228 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
           ),
         ],
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _conversations.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.forum_outlined, size: 64, color: Colors.grey[600]),
-                      const SizedBox(height: 16),
-                      Text(
-                        'No chats started yet',
-                        style: TextStyle(color: Colors.grey[300], fontSize: 18),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Tap the button below to start a conversation',
-                        style: TextStyle(color: Colors.grey[500], fontSize: 14),
-                      ),
-                    ],
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _fetchConversations,
-                  child: ListView.separated(
-                    itemCount: _conversations.length,
-                    separatorBuilder: (_, __) => Divider(color: Colors.grey[800], height: 1),
-                    itemBuilder: (context, index) {
-                      final conv = _conversations[index];
-                      final other = conv.getOtherParticipant(currentUser?.id ?? '');
-                      final lastMsg = conv.lastMessage;
+      body: Column(
+        children: [
+          // Search Bar
+          Container(
+            color: const Color(0xFF111827),
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+            child: TextField(
+              controller: _searchController,
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+              onChanged: (val) => setState(() => _searchQuery = val),
+              decoration: InputDecoration(
+                hintText: 'Search chats...',
+                hintStyle: TextStyle(color: Colors.grey[500], fontSize: 14),
+                prefixIcon: Icon(Icons.search_rounded, color: Colors.grey[400], size: 20),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.close, size: 18, color: Colors.white54),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                      )
+                    : null,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                filled: true,
+                fillColor: const Color(0xFF1E293B),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
 
-                      String subtitleText = 'No messages';
-                      if (lastMsg != null) {
-                        if (lastMsg.isHidden) {
-                          subtitleText = '🙈 Media hidden';
-                        } else if (lastMsg.isViewOnce) {
-                          subtitleText = lastMsg.isViewed
-                              ? '⏱️ Opened (View Once)'
-                              : '1️⃣ View Once ${lastMsg.messageType == 'VIDEO' ? 'Video' : 'Photo'}';
-                        } else if (lastMsg.messageType == 'IMAGE') {
-                          subtitleText = '📷 Photo';
-                        } else if (lastMsg.messageType == 'VIDEO') {
-                          subtitleText = '🎬 Video';
-                        } else if (lastMsg.messageType == 'INSTA_LINK') {
-                          subtitleText = '📸 Instagram Link';
-                        } else {
-                          subtitleText = lastMsg.content;
-                        }
-                      }
-
-                      return ListTile(
-                        leading: CircleAvatar(
-                          radius: 24,
-                          backgroundColor: const Color(0xFF6366F1),
-                          child: Text(
-                            other?.username.isNotEmpty == true
-                                ? other!.username[0].toUpperCase()
-                                : '?',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 18,
-                            ),
-                          ),
-                        ),
-                        title: Text(
-                          other?.username ?? 'User',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        subtitle: Text(
-                          subtitleText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: Colors.grey[400]),
-                        ),
-                        trailing: Text(
-                          DateFormat('hh:mm a').format(conv.updatedAt.toLocal()),
-                          style: TextStyle(color: Colors.grey[500], fontSize: 11),
-                        ),
-                        onTap: () {
-                          if (other != null) {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => ChatScreen(
-                                  conversation: conv,
-                                  otherUser: other,
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : filtered.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(22),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF6366F1).withValues(alpha: 0.14),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.forum_outlined,
+                                  size: 52,
+                                  color: Color(0xFF818CF8),
                                 ),
                               ),
-                            ).then((_) => _fetchConversations());
-                          }
-                        },
-                      );
-                    },
-                  ),
-                ),
-      floatingActionButton: FloatingActionButton(
+                              const SizedBox(height: 16),
+                              Text(
+                                _searchQuery.isNotEmpty
+                                    ? 'No matching chats'
+                                    : 'No chats started yet',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                _searchQuery.isNotEmpty
+                                    ? 'Try a different search term'
+                                    : 'Tap New Chat to message, call, or share private photos & videos',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.grey[400], fontSize: 13),
+                              ),
+                              if (_searchQuery.isEmpty) ...[
+                                const SizedBox(height: 20),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF6366F1),
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                      vertical: 12,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  onPressed: _openNewChatDialog,
+                                  icon: const Icon(Icons.add_comment_rounded),
+                                  label: const Text('Start New Chat'),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _fetchConversations,
+                        child: ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final conv = filtered[index];
+                            final other = conv.getOtherParticipant(currentUser?.id ?? '');
+                            final preview = _getLastMessagePreview(conv);
+                            final isOnline = other?.isOnline == true;
+
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF111827),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                              ),
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 6,
+                                ),
+                                leading: Stack(
+                                  children: [
+                                    Container(
+                                      width: 48,
+                                      height: 48,
+                                      decoration: const BoxDecoration(
+                                        gradient: LinearGradient(
+                                          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                                        ),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        other?.username.isNotEmpty == true
+                                            ? other!.username[0].toUpperCase()
+                                            : '?',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 18,
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      right: 0,
+                                      bottom: 0,
+                                      child: Container(
+                                        width: 13,
+                                        height: 13,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: isOnline ? Colors.greenAccent : Colors.grey,
+                                          border: Border.all(
+                                            color: const Color(0xFF111827),
+                                            width: 2,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                title: Text(
+                                  other?.username ?? 'User',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                subtitle: Padding(
+                                  padding: const EdgeInsets.only(top: 3),
+                                  child: Text(
+                                    preview,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: Colors.grey[400], fontSize: 13),
+                                  ),
+                                ),
+                                trailing: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      DateFormat('hh:mm a').format(conv.updatedAt.toLocal()),
+                                      style: TextStyle(color: Colors.grey[500], fontSize: 11),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    const Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: Colors.white24,
+                                      size: 18,
+                                    ),
+                                  ],
+                                ),
+                                onTap: () {
+                                  if (other != null) {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => ChatScreen(
+                                          conversation: conv,
+                                          otherUser: other,
+                                        ),
+                                      ),
+                                    ).then((_) => _fetchConversations());
+                                  }
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
         backgroundColor: const Color(0xFF6366F1),
+        foregroundColor: Colors.white,
         onPressed: _openNewChatDialog,
-        child: const Icon(Icons.add_comment, color: Colors.white),
+        icon: const Icon(Icons.add_comment_rounded),
+        label: const Text('New Chat', style: TextStyle(fontWeight: FontWeight.w600)),
       ),
     );
   }

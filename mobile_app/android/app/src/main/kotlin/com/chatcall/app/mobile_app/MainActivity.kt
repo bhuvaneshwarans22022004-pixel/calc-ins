@@ -68,8 +68,10 @@ class NativeVideoViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE
 
 class MainActivity : FlutterActivity() {
     private val shareChannelName = "com.chatcall.app/share"
+    private val privateCameraRequestCode = 9001
     private var shareChannel: MethodChannel? = null
     private var pendingShare: Map<String, Any?>? = null
+    private var pendingCameraResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -82,13 +84,66 @@ class MainActivity : FlutterActivity() {
 
         shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, shareChannelName)
         shareChannel?.setMethodCallHandler { call, result ->
-            if (call.method == "getInitialShared") {
-                result.success(pendingShare)
-                pendingShare = null
-            } else {
-                result.notImplemented()
+            when (call.method) {
+                "getInitialShared" -> {
+                    result.success(pendingShare)
+                    pendingShare = null
+                }
+                "getPrivateCameraDir" -> {
+                    val dir = File(cacheDir, "private_camera")
+                    if (!dir.exists()) dir.mkdirs()
+                    val noMedia = File(dir, ".nomedia")
+                    if (!noMedia.exists()) noMedia.createNewFile()
+                    result.success(dir.absolutePath)
+                }
+                "openPrivateCamera" -> {
+                    if (pendingCameraResult != null) {
+                        result.error("CAMERA_BUSY", "Camera is already open", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingCameraResult = result
+                    val videoMode = call.argument<Boolean>("videoMode") ?: false
+                    val viewOnce = call.argument<Boolean>("viewOnce") ?: false
+                    val cameraIntent = Intent(this, PrivateCameraActivity::class.java).apply {
+                        putExtra(PrivateCameraActivity.EXTRA_VIDEO_MODE, videoMode)
+                        putExtra(PrivateCameraActivity.EXTRA_VIEW_ONCE, viewOnce)
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(cameraIntent, privateCameraRequestCode)
+                }
+                else -> result.notImplemented()
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == privateCameraRequestCode) {
+            val cb = pendingCameraResult
+            pendingCameraResult = null
+            if (cb != null) {
+                if (resultCode == RESULT_OK && data != null) {
+                    val path = data.getStringExtra(PrivateCameraActivity.RESULT_PATH)
+                    val mediaType = data.getStringExtra(PrivateCameraActivity.RESULT_MEDIA_TYPE) ?: "IMAGE"
+                    val isViewOnce = data.getBooleanExtra(PrivateCameraActivity.RESULT_VIEW_ONCE, false)
+                    if (path != null) {
+                        cb.success(
+                            mapOf(
+                                "path" to path,
+                                "mediaType" to mediaType,
+                                "isViewOnce" to isViewOnce
+                            )
+                        )
+                    } else {
+                        cb.success(null)
+                    }
+                } else {
+                    cb.success(null)
+                }
+            }
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

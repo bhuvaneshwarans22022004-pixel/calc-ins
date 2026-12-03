@@ -1,6 +1,10 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:graphql_flutter/graphql_flutter.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/conversation_model.dart';
 import '../models/message_model.dart';
@@ -10,6 +14,7 @@ import '../services/graphql_service.dart';
 import '../services/socket_service.dart';
 import '../services/upload_service.dart';
 import '../widgets/message_bubble.dart';
+import 'private_camera_screen.dart';
 import 'video_call_screen.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -34,12 +39,26 @@ class _ChatScreenState extends State<ChatScreen> {
   List<MessageModel> _messages = [];
   bool _isLoading = true;
   bool _isUploadingPhoto = false;
+  bool _showScrollToBottom = false;
+  late bool _otherIsOnline;
 
   @override
   void initState() {
     super.initState();
+    _otherIsOnline = widget.otherUser.isOnline;
+    _scrollController.addListener(_onScroll);
     _fetchMessages();
     _setupSocket();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final max = _scrollController.position.maxScrollExtent;
+    final offset = _scrollController.offset;
+    final shouldShow = (max - offset) > 250;
+    if (shouldShow != _showScrollToBottom) {
+      setState(() => _showScrollToBottom = shouldShow);
+    }
   }
 
   void _setupSocket() {
@@ -67,6 +86,14 @@ class _ChatScreenState extends State<ChatScreen> {
         });
       }
     };
+
+    socketService.onUserStatusChanged = (data) {
+      if (data['userId'] == widget.otherUser.id && mounted) {
+        setState(() {
+          _otherIsOnline = data['isOnline'] == true;
+        });
+      }
+    };
   }
 
   @override
@@ -74,6 +101,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final socketService = context.read<SocketService>();
     socketService.onMessageReceived = null;
     socketService.onMediaUpdated = null;
+    socketService.onUserStatusChanged = null;
     socketService.leaveConversation(widget.conversation.id);
     _textController.dispose();
     _scrollController.dispose();
@@ -94,6 +122,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (result.hasException) {
       debugPrint('Error fetching messages: ${result.exception}');
+      if (mounted) setState(() => _isLoading = false);
     } else {
       final list = result.data?['messages'] as List? ?? [];
       setState(() {
@@ -109,7 +138,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
+          duration: const Duration(milliseconds: 280),
           curve: Curves.easeOut,
         );
       }
@@ -191,6 +220,7 @@ class _ChatScreenState extends State<ChatScreen> {
     List<XFile> files, {
     required String mediaType,
     bool isViewOnce = false,
+    bool deleteLocalAfterUpload = false,
   }) async {
     if (files.isEmpty) return;
 
@@ -211,6 +241,15 @@ class _ChatScreenState extends State<ChatScreen> {
           );
         } else {
           failedCount++;
+        }
+
+        if (deleteLocalAfterUpload && !kIsWeb) {
+          try {
+            final localFile = File(file.path);
+            if (localFile.existsSync()) {
+              await localFile.delete();
+            }
+          } catch (_) {}
         }
       }
 
@@ -233,14 +272,50 @@ class _ChatScreenState extends State<ChatScreen> {
     await _uploadAndSendMedia(images, mediaType: 'IMAGE', isViewOnce: isViewOnce);
   }
 
-  Future<void> _captureCameraPhoto({bool isViewOnce = false}) async {
-    final image = await _picker.pickImage(
-      source: ImageSource.camera,
-      imageQuality: 85,
-    );
-    if (image != null) {
-      await _uploadAndSendMedia([image], mediaType: 'IMAGE', isViewOnce: isViewOnce);
+  static const MethodChannel _cameraChannel = MethodChannel('com.chatcall.app/share');
+
+  Future<void> _openPrivateCamera({
+    required bool videoMode,
+    required bool isViewOnce,
+  }) async {
+    PrivateCaptureResult? result;
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final res = await _cameraChannel.invokeMethod<dynamic>('openPrivateCamera', {
+        'videoMode': videoMode,
+        'viewOnce': isViewOnce,
+      });
+      if (res is Map && res['path'] != null) {
+        result = PrivateCaptureResult(
+          path: res['path'] as String,
+          mediaType: (res['mediaType'] as String?) ?? (videoMode ? 'VIDEO' : 'IMAGE'),
+          isViewOnce: (res['isViewOnce'] as bool?) ?? isViewOnce,
+        );
+      }
+    } else {
+      result = await Navigator.push<PrivateCaptureResult>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PrivateCameraScreen(
+            initialVideoMode: videoMode,
+            initialViewOnce: isViewOnce,
+          ),
+        ),
+      );
     }
+
+    if (result != null) {
+      await _uploadAndSendMedia(
+        [XFile(result.path)],
+        mediaType: result.mediaType,
+        isViewOnce: result.isViewOnce,
+        deleteLocalAfterUpload: true,
+      );
+    }
+  }
+
+  Future<void> _captureCameraPhoto({bool isViewOnce = false}) async {
+    await _openPrivateCamera(videoMode: false, isViewOnce: isViewOnce);
   }
 
   Future<void> _pickGalleryVideo({bool isViewOnce = false}) async {
@@ -251,10 +326,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _recordCameraVideo({bool isViewOnce = false}) async {
-    final video = await _picker.pickVideo(source: ImageSource.camera);
-    if (video != null) {
-      await _uploadAndSendMedia([video], mediaType: 'VIDEO', isViewOnce: isViewOnce);
-    }
+    await _openPrivateCamera(videoMode: true, isViewOnce: isViewOnce);
   }
 
   Future<void> _showInstaLinkDialog() async {
@@ -263,7 +335,19 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1E293B),
-        title: const Text('Share Instagram Reel / Post', style: TextStyle(color: Colors.white)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.video_collection_rounded, color: Colors.pinkAccent),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Share Instagram Reel / Post',
+                style: TextStyle(color: Colors.white, fontSize: 17),
+              ),
+            ),
+          ],
+        ),
         content: TextField(
           controller: linkController,
           style: const TextStyle(color: Colors.white),
@@ -272,7 +356,10 @@ class _ChatScreenState extends State<ChatScreen> {
             hintStyle: TextStyle(color: Colors.grey[500]),
             filled: true,
             fillColor: const Color(0xFF0F172A),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
         actions: [
@@ -281,7 +368,10 @@ class _ChatScreenState extends State<ChatScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6366F1)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF6366F1),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
             onPressed: () => Navigator.pop(ctx, linkController.text.trim()),
             child: const Text('Send', style: TextStyle(color: Colors.white)),
           ),
@@ -295,79 +385,156 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Widget _buildAttachmentGridTile({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.16),
+              shape: BoxShape.circle,
+              border: Border.all(color: color.withValues(alpha: 0.4)),
+            ),
+            child: Icon(icon, color: color, size: 26),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showAttachmentMenu() {
     bool isViewOnce = false;
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1E293B),
+      backgroundColor: const Color(0xFF111827),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SwitchListTile(
-                secondary: Icon(
-                  Icons.looks_one_rounded,
-                  color: isViewOnce ? Colors.amberAccent : Colors.grey[400],
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
-                title: const Text(
-                  'Send as View Once',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                const SizedBox(height: 14),
+                Container(
+                  decoration: BoxDecoration(
+                    color: isViewOnce
+                        ? Colors.amberAccent.withValues(alpha: 0.12)
+                        : const Color(0xFF1E293B),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isViewOnce
+                          ? Colors.amberAccent.withValues(alpha: 0.5)
+                          : Colors.white10,
+                    ),
+                  ),
+                  child: SwitchListTile(
+                    secondary: Icon(
+                      Icons.looks_one_rounded,
+                      color: isViewOnce ? Colors.amberAccent : Colors.grey[400],
+                    ),
+                    title: const Text(
+                      'Send as View Once',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Photo or video disappears after being opened',
+                      style: TextStyle(color: Colors.grey[400], fontSize: 11),
+                    ),
+                    activeThumbColor: Colors.amberAccent,
+                    value: isViewOnce,
+                    onChanged: (val) => setModalState(() => isViewOnce = val),
+                  ),
                 ),
-                subtitle: Text(
-                  'Recipient can only view photo/video one time',
-                  style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                const SizedBox(height: 18),
+                GridView.count(
+                  crossAxisCount: 3,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 1.05,
+                  children: [
+                    _buildAttachmentGridTile(
+                      icon: Icons.photo_library_rounded,
+                      label: 'Gallery\nPhotos',
+                      color: const Color(0xFF818CF8),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _pickGalleryPhotos(isViewOnce: isViewOnce);
+                      },
+                    ),
+                    _buildAttachmentGridTile(
+                      icon: Icons.camera_alt_rounded,
+                      label: 'Private\nPhoto',
+                      color: Colors.greenAccent,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _captureCameraPhoto(isViewOnce: isViewOnce);
+                      },
+                    ),
+                    _buildAttachmentGridTile(
+                      icon: Icons.videocam_rounded,
+                      label: 'Private\nVideo',
+                      color: Colors.redAccent,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _recordCameraVideo(isViewOnce: isViewOnce);
+                      },
+                    ),
+                    _buildAttachmentGridTile(
+                      icon: Icons.video_library_rounded,
+                      label: 'Gallery\nVideo',
+                      color: Colors.orangeAccent,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _pickGalleryVideo(isViewOnce: isViewOnce);
+                      },
+                    ),
+                    _buildAttachmentGridTile(
+                      icon: Icons.video_collection_rounded,
+                      label: 'Instagram\nReel/Post',
+                      color: Colors.pinkAccent,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _showInstaLinkDialog();
+                      },
+                    ),
+                  ],
                 ),
-                activeThumbColor: Colors.amberAccent,
-                value: isViewOnce,
-                onChanged: (val) => setModalState(() => isViewOnce = val),
-              ),
-              Divider(color: Colors.grey[800], height: 1),
-              ListTile(
-                leading: const Icon(Icons.photo_library, color: Color(0xFF818CF8)),
-                title: const Text('Photos from Gallery', style: TextStyle(color: Colors.white)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _pickGalleryPhotos(isViewOnce: isViewOnce);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.camera_alt, color: Colors.greenAccent),
-                title: const Text('Take Photo with Camera', style: TextStyle(color: Colors.white)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _captureCameraPhoto(isViewOnce: isViewOnce);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.video_library, color: Colors.orangeAccent),
-                title: const Text('Video from Gallery', style: TextStyle(color: Colors.white)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _pickGalleryVideo(isViewOnce: isViewOnce);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.videocam, color: Colors.redAccent),
-                title: const Text('Record Video with Camera', style: TextStyle(color: Colors.white)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _recordCameraVideo(isViewOnce: isViewOnce);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.video_collection_rounded, color: Colors.pinkAccent),
-                title: const Text('Share Instagram Reel / Post Link', style: TextStyle(color: Colors.white)),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _showInstaLinkDialog();
-                },
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -388,41 +555,91 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  String _formatDateLabel(DateTime dt) {
+    final local = dt.toLocal();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final date = DateTime(local.year, local.month, local.day);
+    if (date == today) return 'Today';
+    if (date == today.subtract(const Duration(days: 1))) return 'Yesterday';
+    return DateFormat('MMM d, y').format(local);
+  }
+
+  bool _isSameDay(DateTime a, DateTime b) {
+    final la = a.toLocal();
+    final lb = b.toLocal();
+    return la.year == lb.year && la.month == lb.month && la.day == lb.day;
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentUserId = context.watch<AuthService>().currentUser?.id ?? '';
 
     return Scaffold(
+      backgroundColor: const Color(0xFF080D1A),
       appBar: AppBar(
         titleSpacing: 0,
-        backgroundColor: const Color(0xFF1E293B),
+        elevation: 0,
+        backgroundColor: const Color(0xFF111827),
         title: Row(
           children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: const Color(0xFF6366F1),
-              child: Text(
-                widget.otherUser.username.isNotEmpty
-                    ? widget.otherUser.username[0].toUpperCase()
-                    : '?',
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-              ),
+            Stack(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                    ),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    widget.otherUser.username.isNotEmpty
+                        ? widget.otherUser.username[0].toUpperCase()
+                        : '?',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 11,
+                    height: 11,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _otherIsOnline ? Colors.greenAccent : Colors.grey,
+                      border: Border.all(color: const Color(0xFF111827), width: 2),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     widget.otherUser.username,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    widget.otherUser.isOnline ? 'Online' : 'Offline',
+                    _otherIsOnline ? 'Online' : 'Offline',
                     style: TextStyle(
-                      fontSize: 12,
-                      color: widget.otherUser.isOnline ? Colors.greenAccent : Colors.grey[400],
+                      fontSize: 11,
+                      color: _otherIsOnline ? Colors.greenAccent : Colors.grey[400],
                     ),
                   ),
                 ],
@@ -431,113 +648,272 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
         actions: [
-          // Video Call Button
-          IconButton(
-            icon: const Icon(Icons.videocam, color: Color(0xFF818CF8), size: 28),
-            tooltip: 'Video Call',
-            onPressed: _startVideoCall,
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Container(
-        color: const Color(0xFF0F172A),
-        child: Column(
-          children: [
-            if (_isUploadingPhoto)
-              const LinearProgressIndicator(
-                backgroundColor: Color(0xFF1E293B),
-                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF6366F1)),
-              ),
-
-            // Messages List
-            Expanded(
-              child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _messages.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.chat_bubble_outline, size: 54, color: Colors.grey[600]),
-                              const SizedBox(height: 12),
-                              Text(
-                                'No messages yet.\nSay hello, send photos, or paste an Instagram link!',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(color: Colors.grey[400]),
-                              ),
-                            ],
-                          ),
-                        )
-                      : ListView.builder(
-                          controller: _scrollController,
-                          itemCount: _messages.length,
-                          itemBuilder: (context, index) {
-                            final msg = _messages[index];
-                            final isMe = msg.sender.id == currentUserId;
-                            return MessageBubble(
-                              message: msg,
-                              isMe: isMe,
-                              onHideMedia: _hideMedia,
-                              onMarkViewOnceViewed: _markViewOnceViewed,
-                            );
-                          },
-                        ),
-            ),
-
-            // Bottom Input Bar
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              color: const Color(0xFF1E293B),
-              child: SafeArea(
-                child: Row(
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: InkWell(
+              onTap: _startVideoCall,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF6366F1).withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: const Color(0xFF818CF8).withValues(alpha: 0.4),
+                  ),
+                ),
+                child: const Row(
                   children: [
-                    // Attachment Button (Gallery, Camera, Insta Reel)
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline, color: Color(0xFF818CF8)),
-                      tooltip: 'Share Photo or Instagram Reel',
-                      onPressed: _isUploadingPhoto ? null : _showAttachmentMenu,
-                    ),
-
-                    // Text Input
-                    Expanded(
-                      child: TextField(
-                        controller: _textController,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          hintText: 'Type a message or paste Instagram link...',
-                          hintStyle: TextStyle(color: Colors.grey[400], fontSize: 14),
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          filled: true,
-                          fillColor: const Color(0xFF0F172A),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(24),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-
-                    // Send Button
-                    CircleAvatar(
-                      backgroundColor: const Color(0xFF6366F1),
-                      child: IconButton(
-                        icon: const Icon(Icons.send, color: Colors.white, size: 18),
-                        onPressed: () {
-                          final text = _textController.text.trim();
-                          if (text.isNotEmpty) {
-                            _textController.clear();
-                            _sendMessage(content: text);
-                          }
-                        },
+                    Icon(Icons.videocam_rounded, color: Color(0xFF818CF8), size: 20),
+                    SizedBox(width: 4),
+                    Text(
+                      'Call',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF080D1A), Color(0xFF0F172A)],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ),
+        ),
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                if (_isUploadingPhoto)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    color: const Color(0xFF111827),
+                    child: const Row(
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 10),
+                        Text(
+                          'Uploading media...',
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                // Messages List
+                Expanded(
+                  child: _isLoading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _messages.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(32),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(20),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF6366F1).withValues(alpha: 0.14),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.chat_bubble_outline_rounded,
+                                        size: 46,
+                                        color: Color(0xFF818CF8),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    const Text(
+                                      'Say Hello!',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Send private photos, videos, Instagram Reels, or start a live video call.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(color: Colors.grey[400], fontSize: 13),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: _scrollController,
+                              padding: const EdgeInsets.only(top: 10, bottom: 16),
+                              itemCount: _messages.length,
+                              itemBuilder: (context, index) {
+                                final msg = _messages[index];
+                                final isMe = msg.sender.id == currentUserId;
+                                final showDateChip = index == 0 ||
+                                    !_isSameDay(
+                                      _messages[index - 1].createdAt,
+                                      msg.createdAt,
+                                    );
+
+                                return Column(
+                                  children: [
+                                    if (showDateChip)
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 10),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF1E293B),
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(color: Colors.white10),
+                                          ),
+                                          child: Text(
+                                            _formatDateLabel(msg.createdAt),
+                                            style: TextStyle(
+                                              color: Colors.grey[400],
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    MessageBubble(
+                                      message: msg,
+                                      isMe: isMe,
+                                      onHideMedia: _hideMedia,
+                                      onMarkViewOnceViewed: _markViewOnceViewed,
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                ),
+
+                // Floating Compose Bar
+                Container(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF0B1120),
+                    border: Border(top: BorderSide(color: Colors.white10)),
+                  ),
+                  child: SafeArea(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1E293B),
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: Colors.white10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.add_rounded, color: Color(0xFF818CF8)),
+                                tooltip: 'Attachments & View Once',
+                                onPressed: _isUploadingPhoto ? null : _showAttachmentMenu,
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.camera_alt_rounded,
+                                  color: Colors.white70,
+                                  size: 20,
+                                ),
+                                tooltip: 'Private Camera',
+                                onPressed: _isUploadingPhoto
+                                    ? null
+                                    : () => _captureCameraPhoto(isViewOnce: false),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _textController,
+                            minLines: 1,
+                            maxLines: 4,
+                            style: const TextStyle(color: Colors.white, fontSize: 15),
+                            decoration: InputDecoration(
+                              hintText: 'Message or Insta link...',
+                              hintStyle: TextStyle(color: Colors.grey[500], fontSize: 14),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 11,
+                              ),
+                              filled: true,
+                              fillColor: const Color(0xFF1E293B),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: const BorderSide(color: Colors.white10),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: const BorderSide(color: Colors.white10),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: const BorderSide(color: Color(0xFF6366F1)),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () {
+                            final text = _textController.text.trim();
+                            if (text.isNotEmpty) {
+                              _textController.clear();
+                              _sendMessage(content: text);
+                            }
+                          },
+                          child: Container(
+                            width: 46,
+                            height: 46,
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                              ),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            if (_showScrollToBottom)
+              Positioned(
+                right: 16,
+                bottom: 84,
+                child: FloatingActionButton.small(
+                  backgroundColor: const Color(0xFF1E293B),
+                  foregroundColor: Colors.white,
+                  onPressed: _scrollToBottom,
+                  child: const Icon(Icons.keyboard_arrow_down_rounded),
+                ),
+              ),
           ],
         ),
       ),

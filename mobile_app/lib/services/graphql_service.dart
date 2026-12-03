@@ -250,4 +250,72 @@ class GraphQLService {
       }
     }
   ''';
+
+  // Admin Audit Queries
+  static const String adminConversationsQuery = r'''
+    query AdminConversations {
+      adminConversations {
+        id
+        updatedAt
+        participants {
+          id
+          username
+          email
+          role
+          avatarUrl
+          isOnline
+        }
+        lastMessage {
+          id
+          content
+          mediaUrl
+          messageType
+          isViewOnce
+          isViewed
+          isHidden
+          createdAt
+          sender {
+            id
+            username
+          }
+          hiddenBy {
+            id
+            username
+          }
+        }
+      }
+    }
+  ''';
+
+  static const String adminMessagesQuery = r'''
+    query AdminMessages($conversationId: ID!) {
+      adminMessages(conversationId: $conversationId) {
+        id
+        conversation
+        content
+        mediaUrl
+        messageType
+        isViewOnce
+        isViewed
+        isHidden
+        createdAt
+        sender {
+          id
+          username
+          email
+          avatarUrl
+        }
+        hiddenBy {
+          id
+          username
+        }
+        instaData {
+          url
+          title
+          author
+          thumbnail
+        }
+      }
+    }
+  ''';
 }
