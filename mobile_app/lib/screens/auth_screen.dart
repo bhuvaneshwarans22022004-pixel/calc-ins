@@ -240,8 +240,8 @@ class _AuthScreenState extends State<AuthScreen> {
                             controller: _uniqueIdController,
                             style: const TextStyle(color: Colors.white),
                             decoration: InputDecoration(
-                              labelText: 'Unique User ID (e.g. bhuvi_101)',
-                              hintText: 'bhuvi_101',
+                              labelText: 'Unique User ID (e.g. john_102)',
+                              hintText: 'john_102',
                               hintStyle: TextStyle(color: Colors.grey[600]),
                               helperText: 'Friends search this exact ID to send chat requests',
                               helperStyle: TextStyle(color: Colors.grey[400], fontSize: 11),

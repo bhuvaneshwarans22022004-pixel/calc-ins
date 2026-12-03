@@ -474,7 +474,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Enter the full exact User ID (e.g. bhuvi_101) to send a chat request. They must accept before you can chat.',
+                  'Enter the full exact User ID (e.g. john_102) to send a chat request. They must accept before you can chat.',
                   style: TextStyle(color: Colors.grey[400], fontSize: 12),
                 ),
                 const SizedBox(height: 16),
@@ -487,7 +487,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                         textInputAction: TextInputAction.search,
                         onSubmitted: (_) => searchExactId(),
                         decoration: InputDecoration(
-                          hintText: 'Enter exact ID (e.g. bhuvi_101)',
+                          hintText: 'Enter exact ID (e.g. john_102)',
                           hintStyle: TextStyle(color: Colors.grey[500], fontSize: 14),
                           prefixIcon: const Icon(
                             Icons.alternate_email,
@@ -1109,7 +1109,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                               Text(
                                 _searchQuery.isNotEmpty
                                     ? 'Try a different search term'
-                                    : 'Tap New Chat and enter a friend\'s exact User ID (e.g. bhuvi_101) to send a request.',
+                                    : 'Tap New Chat and enter a friend\'s exact User ID (e.g. john_102) to send a request.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(color: Colors.grey[400], fontSize: 13),
                               ),
