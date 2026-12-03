@@ -14,7 +14,6 @@ const resolvers = {
 
     users: async (_, __, context) => {
       if (!context.userId) throw new Error('Not authenticated');
-      // Return all users except the current user
       return await User.find({ _id: { $ne: context.userId } }).sort({ username: 1 });
     },
 
@@ -117,19 +116,22 @@ const resolvers = {
       return conversation;
     },
 
-    sendMessage: async (_, { conversationId, content, mediaUrl, messageType }, context) => {
+    sendMessage: async (
+      _,
+      { conversationId, content, mediaUrl, messageType, isViewOnce },
+      context
+    ) => {
       if (!context.userId) throw new Error('Not authenticated');
 
       let resolvedType = messageType || 'TEXT';
       let instaData = null;
 
-      // Auto-detect Instagram link if provided in content or flagged as INSTA_LINK
       const detectedInstaUrl = extractInstaUrl(content);
       if (detectedInstaUrl || resolvedType === 'INSTA_LINK') {
         resolvedType = 'INSTA_LINK';
         instaData = await fetchInstaMetadata(detectedInstaUrl || content);
       } else if (mediaUrl) {
-        resolvedType = 'IMAGE';
+        resolvedType = resolvedType === 'VIDEO' ? 'VIDEO' : 'IMAGE';
       }
 
       const message = new Message({
@@ -138,12 +140,14 @@ const resolvers = {
         messageType: resolvedType,
         content: content || '',
         mediaUrl: mediaUrl || '',
+        isViewOnce: Boolean(isViewOnce) && (resolvedType === 'IMAGE' || resolvedType === 'VIDEO'),
+        isViewed: false,
+        isHidden: false,
         instaData: instaData || {},
       });
 
       await message.save();
 
-      // Update last message in conversation
       await Conversation.findByIdAndUpdate(conversationId, {
         lastMessage: message._id,
         updatedAt: new Date(),
@@ -151,15 +155,66 @@ const resolvers = {
 
       const populatedMessage = await Message.findById(message._id).populate('sender');
 
-      // Emit through socket.io if server instance is hooked
       if (context.io) {
         context.io.to(conversationId).emit('message-received', populatedMessage);
       }
 
       return populatedMessage;
     },
+
+    markMediaViewed: async (_, { messageId }, context) => {
+      if (!context.userId) throw new Error('Not authenticated');
+
+      const message = await Message.findById(messageId);
+      if (!message) throw new Error('Message not found');
+
+      const conversation = await Conversation.findOne({
+        _id: message.conversation,
+        participants: context.userId,
+      });
+      if (!conversation) throw new Error('Not authorized');
+
+      // Only mark view-once media as viewed (and scrub URL once opened)
+      if (message.isViewOnce && !message.isViewed) {
+        message.isViewed = true;
+        await message.save();
+      }
+
+      const populated = await Message.findById(message._id).populate('sender');
+
+      if (context.io) {
+        context.io.to(message.conversation.toString()).emit('media-updated', populated);
+      }
+
+      return populated;
+    },
+
+    hideMedia: async (_, { messageId }, context) => {
+      if (!context.userId) throw new Error('Not authenticated');
+
+      const message = await Message.findById(messageId);
+      if (!message) throw new Error('Message not found');
+
+      const conversation = await Conversation.findOne({
+        _id: message.conversation,
+        participants: context.userId,
+      });
+      if (!conversation) throw new Error('Not authorized');
+
+      message.isHidden = true;
+      message.hiddenBy = context.userId;
+      message.mediaUrl = '';
+      await message.save();
+
+      const populated = await Message.findById(message._id).populate('sender');
+
+      if (context.io) {
+        context.io.to(message.conversation.toString()).emit('media-updated', populated);
+      }
+
+      return populated;
+    },
   },
 };
 
 module.exports = resolvers;
-

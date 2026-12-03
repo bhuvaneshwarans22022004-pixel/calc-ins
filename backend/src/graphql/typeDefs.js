@@ -2,6 +2,7 @@ const typeDefs = `#graphql
   enum MessageType {
     TEXT
     IMAGE
+    VIDEO
     INSTA_LINK
   }
 
@@ -34,6 +35,9 @@ const typeDefs = `#graphql
     messageType: MessageType!
     content: String
     mediaUrl: String
+    isViewOnce: Boolean
+    isViewed: Boolean
+    isHidden: Boolean
     instaData: InstaData
     createdAt: String!
   }
@@ -63,9 +67,11 @@ const typeDefs = `#graphql
       content: String
       mediaUrl: String
       messageType: MessageType
+      isViewOnce: Boolean
     ): Message!
+    markMediaViewed(messageId: ID!): Message!
+    hideMedia(messageId: ID!): Message!
   }
 `;
 
 module.exports = typeDefs;
-

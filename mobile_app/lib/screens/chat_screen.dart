@@ -48,10 +48,23 @@ class _ChatScreenState extends State<ChatScreen> {
 
     socketService.onMessageReceived = (newMessage) {
       if (newMessage.conversationId == widget.conversation.id) {
+        final alreadyExists = _messages.any((m) => m.id == newMessage.id);
+        if (!alreadyExists) {
+          setState(() {
+            _messages.add(newMessage);
+          });
+          _scrollToBottom();
+        }
+      }
+    };
+
+    socketService.onMediaUpdated = (updatedMessage) {
+      if (updatedMessage.conversationId == widget.conversation.id && mounted) {
         setState(() {
-          _messages.add(newMessage);
+          _messages = _messages
+              .map((m) => m.id == updatedMessage.id ? updatedMessage : m)
+              .toList();
         });
-        _scrollToBottom();
       }
     };
   }
@@ -59,6 +72,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     final socketService = context.read<SocketService>();
+    socketService.onMessageReceived = null;
+    socketService.onMediaUpdated = null;
     socketService.leaveConversation(widget.conversation.id);
     _textController.dispose();
     _scrollController.dispose();
@@ -101,7 +116,12 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  Future<void> _sendMessage({String? content, String? mediaUrl, String? messageType}) async {
+  Future<void> _sendMessage({
+    String? content,
+    String? mediaUrl,
+    String? messageType,
+    bool isViewOnce = false,
+  }) async {
     final auth = context.read<AuthService>();
     final client = GraphQLService.getClient(token: auth.token);
 
@@ -113,6 +133,7 @@ class _ChatScreenState extends State<ChatScreen> {
           'content': content,
           'mediaUrl': mediaUrl,
           'messageType': messageType ?? 'TEXT',
+          'isViewOnce': isViewOnce,
         },
       ),
     );
@@ -120,25 +141,73 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!result.hasException && result.data != null) {
       final newMsg = MessageModel.fromJson(result.data!['sendMessage']);
       setState(() {
-        _messages.add(newMsg);
+        if (!_messages.any((m) => m.id == newMsg.id)) {
+          _messages.add(newMsg);
+        }
       });
       _scrollToBottom();
     }
   }
 
-  Future<void> _uploadAndSendImages(List<XFile> images) async {
-    if (images.isEmpty) return;
+  Future<void> _markViewOnceViewed(MessageModel message) async {
+    final auth = context.read<AuthService>();
+    final client = GraphQLService.getClient(token: auth.token);
+
+    final result = await client.mutate(
+      MutationOptions(
+        document: gql(GraphQLService.markMediaViewedMutation),
+        variables: {'messageId': message.id},
+      ),
+    );
+
+    if (!result.hasException && result.data != null && mounted) {
+      final updated = MessageModel.fromJson(result.data!['markMediaViewed']);
+      setState(() {
+        _messages = _messages.map((m) => m.id == updated.id ? updated : m).toList();
+      });
+    }
+  }
+
+  Future<void> _hideMedia(MessageModel message) async {
+    final auth = context.read<AuthService>();
+    final client = GraphQLService.getClient(token: auth.token);
+
+    final result = await client.mutate(
+      MutationOptions(
+        document: gql(GraphQLService.hideMediaMutation),
+        variables: {'messageId': message.id},
+      ),
+    );
+
+    if (!result.hasException && result.data != null && mounted) {
+      final updated = MessageModel.fromJson(result.data!['hideMedia']);
+      setState(() {
+        _messages = _messages.map((m) => m.id == updated.id ? updated : m).toList();
+      });
+    }
+  }
+
+  Future<void> _uploadAndSendMedia(
+    List<XFile> files, {
+    required String mediaType,
+    bool isViewOnce = false,
+  }) async {
+    if (files.isEmpty) return;
 
     setState(() => _isUploadingPhoto = true);
     int failedCount = 0;
 
     try {
-      for (final image in images) {
-        final uploadedUrl = await UploadService.uploadPhoto(image);
+      for (final file in files) {
+        final uploadRes = await UploadService.uploadMedia(file);
+        final uploadedUrl = uploadRes?['url'] as String?;
+        final resolvedType = (uploadRes?['mediaType'] as String?) ?? mediaType;
+
         if (uploadedUrl != null) {
           await _sendMessage(
             mediaUrl: uploadedUrl,
-            messageType: 'IMAGE',
+            messageType: resolvedType,
+            isViewOnce: isViewOnce,
           );
         } else {
           failedCount++;
@@ -147,11 +216,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
       if (failedCount > 0 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to upload $failedCount image(s)')),
+          SnackBar(content: Text('Failed to upload $failedCount file(s)')),
         );
       }
     } catch (e) {
-      debugPrint('Photo upload error: $e');
+      debugPrint('Media upload error: $e');
     } finally {
       if (mounted) {
         setState(() => _isUploadingPhoto = false);
@@ -159,18 +228,32 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _pickGalleryPhotos() async {
+  Future<void> _pickGalleryPhotos({bool isViewOnce = false}) async {
     final images = await _picker.pickMultiImage(imageQuality: 85);
-    await _uploadAndSendImages(images);
+    await _uploadAndSendMedia(images, mediaType: 'IMAGE', isViewOnce: isViewOnce);
   }
 
-  Future<void> _captureCameraPhoto() async {
+  Future<void> _captureCameraPhoto({bool isViewOnce = false}) async {
     final image = await _picker.pickImage(
       source: ImageSource.camera,
       imageQuality: 85,
     );
     if (image != null) {
-      await _uploadAndSendImages([image]);
+      await _uploadAndSendMedia([image], mediaType: 'IMAGE', isViewOnce: isViewOnce);
+    }
+  }
+
+  Future<void> _pickGalleryVideo({bool isViewOnce = false}) async {
+    final video = await _picker.pickVideo(source: ImageSource.gallery);
+    if (video != null) {
+      await _uploadAndSendMedia([video], mediaType: 'VIDEO', isViewOnce: isViewOnce);
+    }
+  }
+
+  Future<void> _recordCameraVideo({bool isViewOnce = false}) async {
+    final video = await _picker.pickVideo(source: ImageSource.camera);
+    if (video != null) {
+      await _uploadAndSendMedia([video], mediaType: 'VIDEO', isViewOnce: isViewOnce);
     }
   }
 
@@ -213,41 +296,79 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _showAttachmentMenu() {
+    bool isViewOnce = false;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF1E293B),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library, color: Color(0xFF818CF8)),
-              title: const Text('Photos from Gallery', style: TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _pickGalleryPhotos();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.camera_alt, color: Colors.greenAccent),
-              title: const Text('Take Photo with Camera', style: TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _captureCameraPhoto();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.video_collection_rounded, color: Colors.pinkAccent),
-              title: const Text('Share Instagram Reel / Post Link', style: TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(ctx);
-                _showInstaLinkDialog();
-              },
-            ),
-          ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                secondary: Icon(
+                  Icons.looks_one_rounded,
+                  color: isViewOnce ? Colors.amberAccent : Colors.grey[400],
+                ),
+                title: const Text(
+                  'Send as View Once',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  'Recipient can only view photo/video one time',
+                  style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                ),
+                activeThumbColor: Colors.amberAccent,
+                value: isViewOnce,
+                onChanged: (val) => setModalState(() => isViewOnce = val),
+              ),
+              Divider(color: Colors.grey[800], height: 1),
+              ListTile(
+                leading: const Icon(Icons.photo_library, color: Color(0xFF818CF8)),
+                title: const Text('Photos from Gallery', style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickGalleryPhotos(isViewOnce: isViewOnce);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt, color: Colors.greenAccent),
+                title: const Text('Take Photo with Camera', style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _captureCameraPhoto(isViewOnce: isViewOnce);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.video_library, color: Colors.orangeAccent),
+                title: const Text('Video from Gallery', style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickGalleryVideo(isViewOnce: isViewOnce);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.videocam, color: Colors.redAccent),
+                title: const Text('Record Video with Camera', style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _recordCameraVideo(isViewOnce: isViewOnce);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.video_collection_rounded, color: Colors.pinkAccent),
+                title: const Text('Share Instagram Reel / Post Link', style: TextStyle(color: Colors.white)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showInstaLinkDialog();
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -354,7 +475,12 @@ class _ChatScreenState extends State<ChatScreen> {
                           itemBuilder: (context, index) {
                             final msg = _messages[index];
                             final isMe = msg.sender.id == currentUserId;
-                            return MessageBubble(message: msg, isMe: isMe);
+                            return MessageBubble(
+                              message: msg,
+                              isMe: isMe,
+                              onHideMedia: _hideMedia,
+                              onMarkViewOnceViewed: _markViewOnceViewed,
+                            );
                           },
                         ),
             ),

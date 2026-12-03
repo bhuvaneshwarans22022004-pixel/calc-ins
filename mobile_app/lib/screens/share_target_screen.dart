@@ -24,7 +24,14 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
   final Set<String> _selectedUserIds = {};
   bool _isLoadingUsers = true;
   bool _isSending = false;
+  bool _isViewOnce = false;
   late TextEditingController _captionController;
+
+  bool get _isMediaPayload =>
+      widget.payload.type == 'images' ||
+      widget.payload.type == 'video' ||
+      widget.payload.type == 'remote_image' ||
+      widget.payload.type == 'remote_video';
 
   @override
   void initState() {
@@ -72,29 +79,41 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
       final auth = context.read<AuthService>();
       final client = GraphQLService.getClient(token: auth.token);
 
-      // 1. Upload local images once if payload has local paths
-      final List<String> uploadedImageUrls = [];
-      if (widget.payload.type == 'images') {
+      final List<Map<String, String>> mediaItems = [];
+
+      if (widget.payload.type == 'images' || widget.payload.type == 'video') {
         for (final path in widget.payload.imagePaths) {
-          final url = await UploadService.uploadPhoto(XFile(path));
-          if (url != null) {
-            uploadedImageUrls.add(url);
+          final res = await UploadService.uploadMedia(XFile(path));
+          if (res != null && res['url'] != null) {
+            mediaItems.add({
+              'url': res['url'] as String,
+              'mediaType': (res['mediaType'] as String?) ??
+                  (widget.payload.type == 'video' ? 'VIDEO' : 'IMAGE'),
+            });
           }
         }
-        if (uploadedImageUrls.isEmpty) {
+        if (mediaItems.isEmpty) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Failed to upload image(s)')),
+              const SnackBar(content: Text('Failed to upload media')),
             );
           }
           return;
         }
       } else if (widget.payload.type == 'remote_image' &&
           widget.payload.remoteImageUrl != null) {
-        uploadedImageUrls.add(widget.payload.remoteImageUrl!);
+        mediaItems.add({
+          'url': widget.payload.remoteImageUrl!,
+          'mediaType': 'IMAGE',
+        });
+      } else if (widget.payload.type == 'remote_video' &&
+          widget.payload.remoteImageUrl != null) {
+        mediaItems.add({
+          'url': widget.payload.remoteImageUrl!,
+          'mediaType': 'VIDEO',
+        });
       }
 
-      // 2. Send to every selected user
       int sentCount = 0;
       for (final targetUserId in _selectedUserIds) {
         final convResult = await client.mutate(
@@ -108,15 +127,16 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
             convResult.data?['getOrCreateConversation']?['id'] as String?;
         if (conversationId == null) continue;
 
-        if (uploadedImageUrls.isNotEmpty) {
-          for (final imageUrl in uploadedImageUrls) {
+        if (mediaItems.isNotEmpty) {
+          for (final item in mediaItems) {
             await client.mutate(
               MutationOptions(
                 document: gql(GraphQLService.sendMessageMutation),
                 variables: {
                   'conversationId': conversationId,
-                  'mediaUrl': imageUrl,
-                  'messageType': 'IMAGE',
+                  'mediaUrl': item['url'],
+                  'messageType': item['mediaType'],
+                  'isViewOnce': _isViewOnce,
                 },
               ),
             );
@@ -178,6 +198,28 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
       );
     }
 
+    if (widget.payload.type == 'video' || widget.payload.type == 'remote_video') {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0F172A),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.videocam, color: Colors.orangeAccent, size: 32),
+            SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Video ready to send',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     if (widget.payload.type == 'remote_image' &&
         widget.payload.remoteImageUrl != null) {
       return ClipRRect(
@@ -219,7 +261,31 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(14),
             color: const Color(0xFF1E293B),
-            child: _buildPreview(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildPreview(),
+                if (_isMediaPayload) ...[
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      Icons.looks_one_rounded,
+                      color: _isViewOnce ? Colors.amberAccent : Colors.grey[400],
+                    ),
+                    title: const Text(
+                      'Send as View Once',
+                      style: TextStyle(color: Colors.white, fontSize: 14),
+                    ),
+                    activeThumbColor: Colors.amberAccent,
+                    value: _isViewOnce,
+                    onChanged: _isSending
+                        ? null
+                        : (val) => setState(() => _isViewOnce = val),
+                  ),
+                ],
+              ],
+            ),
           ),
           if (_isSending)
             const LinearProgressIndicator(

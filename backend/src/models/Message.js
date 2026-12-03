@@ -14,7 +14,7 @@ const messageSchema = new mongoose.Schema(
     },
     messageType: {
       type: String,
-      enum: ['TEXT', 'IMAGE', 'INSTA_LINK'],
+      enum: ['TEXT', 'IMAGE', 'VIDEO', 'INSTA_LINK'],
       default: 'TEXT',
     },
     content: {
@@ -24,6 +24,23 @@ const messageSchema = new mongoose.Schema(
     mediaUrl: {
       type: String,
       default: '',
+    },
+    isViewOnce: {
+      type: Boolean,
+      default: false,
+    },
+    isViewed: {
+      type: Boolean,
+      default: false,
+    },
+    isHidden: {
+      type: Boolean,
+      default: false,
+    },
+    hiddenBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     },
     instaData: {
       url: { type: String, default: '' },
@@ -36,4 +53,3 @@ const messageSchema = new mongoose.Schema(
 );
 
 module.exports = mongoose.model('Message', messageSchema);
-

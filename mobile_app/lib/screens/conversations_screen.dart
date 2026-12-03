@@ -323,8 +323,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
 
                       String subtitleText = 'No messages';
                       if (lastMsg != null) {
-                        if (lastMsg.messageType == 'IMAGE') {
+                        if (lastMsg.isHidden) {
+                          subtitleText = '🙈 Media hidden';
+                        } else if (lastMsg.isViewOnce) {
+                          subtitleText = lastMsg.isViewed
+                              ? '⏱️ Opened (View Once)'
+                              : '1️⃣ View Once ${lastMsg.messageType == 'VIDEO' ? 'Video' : 'Photo'}';
+                        } else if (lastMsg.messageType == 'IMAGE') {
                           subtitleText = '📷 Photo';
+                        } else if (lastMsg.messageType == 'VIDEO') {
+                          subtitleText = '🎬 Video';
                         } else if (lastMsg.messageType == 'INSTA_LINK') {
                           subtitleText = '📸 Instagram Link';
                         } else {

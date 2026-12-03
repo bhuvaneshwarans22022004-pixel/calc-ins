@@ -113,6 +113,9 @@ class GraphQLService {
           content
           mediaUrl
           messageType
+          isViewOnce
+          isViewed
+          isHidden
           createdAt
           sender {
             id
@@ -139,14 +142,18 @@ class GraphQLService {
     }
   ''';
 
-  // Messages Query & Mutation
+  // Messages Query & Mutations
   static const String getMessagesQuery = r'''
     query GetMessages($conversationId: ID!) {
       messages(conversationId: $conversationId) {
         id
+        conversation
         content
         mediaUrl
         messageType
+        isViewOnce
+        isViewed
+        isHidden
         createdAt
         sender {
           id
@@ -169,17 +176,23 @@ class GraphQLService {
       $content: String
       $mediaUrl: String
       $messageType: MessageType
+      $isViewOnce: Boolean
     ) {
       sendMessage(
         conversationId: $conversationId
         content: $content
         mediaUrl: $mediaUrl
         messageType: $messageType
+        isViewOnce: $isViewOnce
       ) {
         id
+        conversation
         content
         mediaUrl
         messageType
+        isViewOnce
+        isViewed
+        isHidden
         createdAt
         sender {
           id
@@ -191,6 +204,48 @@ class GraphQLService {
           title
           author
           thumbnail
+        }
+      }
+    }
+  ''';
+
+  static const String markMediaViewedMutation = r'''
+    mutation MarkMediaViewed($messageId: ID!) {
+      markMediaViewed(messageId: $messageId) {
+        id
+        conversation
+        content
+        mediaUrl
+        messageType
+        isViewOnce
+        isViewed
+        isHidden
+        createdAt
+        sender {
+          id
+          username
+          avatarUrl
+        }
+      }
+    }
+  ''';
+
+  static const String hideMediaMutation = r'''
+    mutation HideMedia($messageId: ID!) {
+      hideMedia(messageId: $messageId) {
+        id
+        conversation
+        content
+        mediaUrl
+        messageType
+        isViewOnce
+        isViewed
+        isHidden
+        createdAt
+        sender {
+          id
+          username
+          avatarUrl
         }
       }
     }

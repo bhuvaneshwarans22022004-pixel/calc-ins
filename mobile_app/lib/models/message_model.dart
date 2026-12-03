@@ -35,9 +35,12 @@ class MessageModel {
   final String id;
   final UserModel sender;
   final String conversationId;
-  final String messageType; // TEXT, IMAGE, INSTA_LINK
+  final String messageType; // TEXT, IMAGE, VIDEO, INSTA_LINK
   final String content;
   final String mediaUrl;
+  final bool isViewOnce;
+  final bool isViewed;
+  final bool isHidden;
   final InstaData? instaData;
   final DateTime createdAt;
 
@@ -48,9 +51,32 @@ class MessageModel {
     required this.messageType,
     required this.content,
     required this.mediaUrl,
+    this.isViewOnce = false,
+    this.isViewed = false,
+    this.isHidden = false,
     this.instaData,
     required this.createdAt,
   });
+
+  MessageModel copyWith({
+    bool? isViewed,
+    bool? isHidden,
+    String? mediaUrl,
+  }) {
+    return MessageModel(
+      id: id,
+      sender: sender,
+      conversationId: conversationId,
+      messageType: messageType,
+      content: content,
+      mediaUrl: mediaUrl ?? this.mediaUrl,
+      isViewOnce: isViewOnce,
+      isViewed: isViewed ?? this.isViewed,
+      isHidden: isHidden ?? this.isHidden,
+      instaData: instaData,
+      createdAt: createdAt,
+    );
+  }
 
   factory MessageModel.fromJson(Map<String, dynamic> json) {
     return MessageModel(
@@ -67,6 +93,9 @@ class MessageModel {
       messageType: json['messageType'] ?? 'TEXT',
       content: json['content'] ?? '',
       mediaUrl: json['mediaUrl'] ?? '',
+      isViewOnce: json['isViewOnce'] ?? false,
+      isViewed: json['isViewed'] ?? false,
+      isHidden: json['isHidden'] ?? false,
       instaData: json['instaData'] != null
           ? InstaData.fromJson(Map<String, dynamic>.from(json['instaData']))
           : null,
@@ -76,4 +105,3 @@ class MessageModel {
     );
   }
 }
-
