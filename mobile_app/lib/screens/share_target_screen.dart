@@ -60,8 +60,12 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
     if (mounted) {
       if (!result.hasException) {
         final list = result.data?['users'] as List? ?? [];
+        final isSelfAdmin = auth.currentUser?.isAdmin == true;
         setState(() {
-          _users = list.map((u) => UserModel.fromJson(u)).toList();
+          _users = list
+              .map((u) => UserModel.fromJson(u))
+              .where((u) => isSelfAdmin || !u.isAdmin)
+              .toList();
           _isLoadingUsers = false;
         });
       } else {

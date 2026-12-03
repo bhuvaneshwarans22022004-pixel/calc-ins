@@ -169,7 +169,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             }
 
             final usersData = snapshot.data?.data?['users'] as List? ?? [];
-            final users = usersData.map((u) => UserModel.fromJson(u)).toList();
+            final isSelfAdmin = auth.currentUser?.isAdmin == true;
+            final users = usersData
+                .map((u) => UserModel.fromJson(u))
+                .where((u) => isSelfAdmin || !u.isAdmin)
+                .toList();
 
             if (users.isEmpty) {
               return const Padding(
@@ -336,9 +340,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     final socketConnected = context.watch<SocketService>().isConnected;
 
     final filtered = _conversations.where((conv) {
+      final other = conv.getOtherParticipant(currentUser?.id ?? '');
+      if (currentUser?.isAdmin != true && other?.isAdmin == true) {
+        return false;
+      }
       if (_searchQuery.trim().isEmpty) return true;
       final q = _searchQuery.toLowerCase();
-      final other = conv.getOtherParticipant(currentUser?.id ?? '');
       final name = (other?.username ?? '').toLowerCase();
       final preview = _getLastMessagePreview(conv).toLowerCase();
       return name.contains(q) || preview.contains(q);

@@ -15,18 +15,33 @@ const resolvers = {
 
     users: async (_, __, context) => {
       if (!context.userId) throw new Error('Not authenticated');
-      return await User.find({ _id: { $ne: context.userId } }).sort({ username: 1 });
+      const currentUser = await User.findById(context.userId);
+      const filter =
+        currentUser && currentUser.role === 'ADMIN'
+          ? { _id: { $ne: context.userId } }
+          : { _id: { $ne: context.userId }, role: { $ne: 'ADMIN' } };
+      return await User.find(filter).sort({ username: 1 });
     },
 
     conversations: async (_, __, context) => {
       if (!context.userId) throw new Error('Not authenticated');
-      return await Conversation.find({ participants: context.userId })
+      const currentUser = await User.findById(context.userId);
+      const list = await Conversation.find({ participants: context.userId })
         .populate('participants')
         .populate({
           path: 'lastMessage',
           populate: { path: 'sender' },
         })
         .sort({ updatedAt: -1 });
+
+      if (currentUser && currentUser.role === 'ADMIN') {
+        return list;
+      }
+
+      // Hide conversations involving an ADMIN user from regular users
+      return list.filter(
+        (conv) => !conv.participants.some((p) => p.role === 'ADMIN')
+      );
     },
 
     conversation: async (_, { id }, context) => {
@@ -98,6 +113,15 @@ const resolvers = {
 
     getOrCreateConversation: async (_, { participantId }, context) => {
       if (!context.userId) throw new Error('Not authenticated');
+
+      const [currentUser, targetUser] = await Promise.all([
+        User.findById(context.userId),
+        User.findById(participantId),
+      ]);
+      if (!targetUser) throw new Error('User not found');
+      if (targetUser.role === 'ADMIN' && currentUser?.role !== 'ADMIN') {
+        throw new Error('User not found');
+      }
 
       let conversation = await Conversation.findOne({
         participants: { $all: [context.userId, participantId] },

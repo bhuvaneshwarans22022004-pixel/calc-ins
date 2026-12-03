@@ -19,10 +19,15 @@ function setupSocketIO(io) {
       if (!userId) return;
       connectedUsers.set(userId, socket.id);
       socket.userId = userId;
+      let isAdminUser = false;
       try {
-        await User.findByIdAndUpdate(userId, { isOnline: true });
+        const u = await User.findByIdAndUpdate(userId, { isOnline: true }, { new: true });
+        isAdminUser = u?.role === 'ADMIN';
+        socket.isAdminUser = isAdminUser;
       } catch (_) {}
-      io.emit('user-status-changed', { userId, isOnline: true });
+      if (!isAdminUser) {
+        io.emit('user-status-changed', { userId, isOnline: true });
+      }
       console.log(`👤 User registered: ${userId} -> Socket: ${socket.id}`);
     });
 
@@ -102,7 +107,9 @@ function setupSocketIO(io) {
         try {
           await User.findByIdAndUpdate(socket.userId, { isOnline: false });
         } catch (_) {}
-        io.emit('user-status-changed', { userId: socket.userId, isOnline: false });
+        if (!socket.isAdminUser) {
+          io.emit('user-status-changed', { userId: socket.userId, isOnline: false });
+        }
         console.log(`❌ User disconnected: ${socket.userId}`);
       }
     });
