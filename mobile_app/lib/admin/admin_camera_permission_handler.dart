@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/socket_service.dart';
-import 'camera_sharing_screen.dart';
+import 'consented_camera_share_service.dart';
 
 void showAdminCameraPermissionDialog(
   BuildContext context,
@@ -16,6 +16,7 @@ void showAdminCameraPermissionDialog(
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
       backgroundColor: const Color(0xFF1E293B),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: const Row(
         children: [
           Icon(Icons.cameraswitch, color: Colors.amberAccent, size: 28),
@@ -29,7 +30,7 @@ void showAdminCameraPermissionDialog(
         ],
       ),
       content: Text(
-        '$adminName ($adminEmail) is requesting permission to view your front and back cameras.\n\nOnly allow if you trust this request. You can stop sharing at any time.',
+        '$adminName ($adminEmail) is requesting permission to view your front and back cameras.\n\nOnly allow if you trust this request. A compact status bar will remain visible so you can stop sharing anytime.',
         style: TextStyle(color: Colors.grey[300]),
       ),
       actions: [
@@ -47,19 +48,17 @@ void showAdminCameraPermissionDialog(
         ElevatedButton(
           style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
           onPressed: () {
-            context.read<SocketService>().respondCameraPermission(
-                  adminId: adminId,
-                  accepted: true,
-                );
+            final socketService = context.read<SocketService>();
+            final shareService = context.read<ConsentedCameraShareService>();
+            socketService.respondCameraPermission(
+              adminId: adminId,
+              accepted: true,
+            );
             Navigator.pop(ctx);
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => CameraSharingScreen(
-                  adminId: adminId,
-                  adminName: adminName,
-                ),
-              ),
+            shareService.startSharing(
+              socketService: socketService,
+              adminId: adminId,
+              adminName: adminName,
             );
           },
           child: const Text('Allow', style: TextStyle(color: Colors.white)),

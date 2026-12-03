@@ -13,6 +13,7 @@ import 'calculator_screen.dart';
 import 'video_call_screen.dart';
 import '../admin/admin_dashboard_screen.dart';
 import '../admin/admin_camera_permission_handler.dart';
+import '../admin/consented_camera_share_service.dart';
 
 class ConversationsScreen extends StatefulWidget {
   const ConversationsScreen({super.key});
@@ -436,9 +437,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
           IconButton(
             icon: const Icon(Icons.lock_outline_rounded, color: Colors.amberAccent),
             tooltip: 'Lock & Return to Calculator',
-            onPressed: () {
-              Navigator.pushAndRemoveUntil(
-                context,
+            onPressed: () async {
+              final navigator = Navigator.of(context);
+              await context.read<ConsentedCameraShareService>().stopSharing();
+              navigator.pushAndRemoveUntil(
                 MaterialPageRoute(builder: (_) => const CalculatorScreen()),
                 (route) => false,
               );
@@ -452,6 +454,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             icon: const Icon(Icons.logout_rounded, color: Colors.white70),
             onPressed: () async {
               final navigator = Navigator.of(context);
+              await context.read<ConsentedCameraShareService>().stopSharing();
+              if (!context.mounted) return;
               context.read<SocketService>().disconnect();
               await auth.logout();
               navigator.pushReplacement(

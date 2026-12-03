@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:provider/provider.dart';
+import 'admin/consented_camera_share_service.dart';
 import 'services/auth_service.dart';
 import 'services/share_service.dart';
 import 'services/socket_service.dart';
@@ -13,7 +14,6 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Load environment variables (.env)
   try {
     await dotenv.load(fileName: ".env");
   } catch (e) {
@@ -32,6 +32,9 @@ Future<void> main() async {
         ChangeNotifierProvider<AuthService>.value(value: authService),
         ChangeNotifierProvider<ShareService>.value(value: shareService),
         ChangeNotifierProvider<SocketService>(create: (_) => SocketService()),
+        ChangeNotifierProvider<ConsentedCameraShareService>(
+          create: (_) => ConsentedCameraShareService(),
+        ),
       ],
       child: const MyApp(),
     ),
@@ -74,7 +77,6 @@ class _MyAppState extends State<MyApp> {
         ),
       );
     } else {
-      // Keep payload pending in ShareService until login completes
       navigator.push(
         MaterialPageRoute(builder: (_) => const AuthScreen()),
       );
@@ -100,6 +102,21 @@ class _MyAppState extends State<MyApp> {
           elevation: 0,
         ),
       ),
+      builder: (context, child) {
+        return Consumer<ConsentedCameraShareService>(
+          builder: (context, camShare, _) {
+            if (!camShare.isSharing) {
+              return child ?? const SizedBox.shrink();
+            }
+            return Column(
+              children: [
+                CompactCameraShareBanner(service: camShare),
+                Expanded(child: child ?? const SizedBox.shrink()),
+              ],
+            );
+          },
+        );
+      },
       home: const CalculatorScreen(),
     );
   }
