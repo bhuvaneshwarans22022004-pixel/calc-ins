@@ -37,6 +37,13 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> updateUser(UserModel user) async {
+    _currentUser = user;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('auth_user', jsonEncode(user.toJson()));
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     _token = null;
     _currentUser = null;

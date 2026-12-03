@@ -27,6 +27,9 @@ class SocketService extends ChangeNotifier {
   MessageReceivedCallback? onMediaUpdated;
   SocketMapCallback? onMessagesDeleted;
   SocketMapCallback? onUserStatusChanged;
+  SocketMapCallback? onChatRequestReceived;
+  SocketMapCallback? onChatRequestUpdated;
+  SocketMapCallback? onAccountDeleted;
 
   // Consented remote camera callbacks
   SocketMapCallback? onCameraPermissionRequest;
@@ -85,6 +88,24 @@ class SocketService extends ChangeNotifier {
     _socket!.on('messages-deleted', (data) {
       if (data != null && onMessagesDeleted != null) {
         onMessagesDeleted!(Map<String, dynamic>.from(data));
+      }
+    });
+
+    _socket!.on('chat-request-received', (data) {
+      if (data != null && onChatRequestReceived != null) {
+        onChatRequestReceived!(Map<String, dynamic>.from(data));
+      }
+    });
+
+    _socket!.on('chat-request-updated', (data) {
+      if (data != null && onChatRequestUpdated != null) {
+        onChatRequestUpdated!(Map<String, dynamic>.from(data));
+      }
+    });
+
+    _socket!.on('account-deleted', (data) {
+      if (data != null && onAccountDeleted != null) {
+        onAccountDeleted!(Map<String, dynamic>.from(data));
       }
     });
 

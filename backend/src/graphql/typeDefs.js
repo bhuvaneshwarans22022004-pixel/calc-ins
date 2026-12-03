@@ -9,6 +9,7 @@ const typeDefs = `#graphql
   type User {
     id: ID!
     username: String!
+    uniqueId: String
     email: String!
     role: String!
     avatarUrl: String
@@ -49,6 +50,8 @@ const typeDefs = `#graphql
   type Conversation {
     id: ID!
     participants: [User!]!
+    status: String
+    requestedBy: ID
     lastMessage: Message
     updatedAt: String
   }
@@ -56,7 +59,9 @@ const typeDefs = `#graphql
   type Query {
     me: User
     users: [User!]!
+    findUserByUniqueId(uniqueId: String!): User
     conversations: [Conversation!]!
+    chatRequests: [Conversation!]!
     conversation(id: ID!): Conversation
     messages(conversationId: ID!): [Message!]!
     previewInstagram(url: String!): InstaData
@@ -65,8 +70,16 @@ const typeDefs = `#graphql
   }
 
   type Mutation {
-    register(username: String!, email: String!, password: String!, avatarUrl: String): AuthPayload!
+    register(
+      username: String!
+      uniqueId: String
+      email: String!
+      password: String!
+      avatarUrl: String
+    ): AuthPayload!
     login(email: String!, password: String!): AuthPayload!
+    sendChatRequest(uniqueId: String!): Conversation!
+    respondChatRequest(conversationId: ID!, accept: Boolean!): Conversation!
     getOrCreateConversation(participantId: ID!): Conversation!
     sendMessage(
       conversationId: ID!
@@ -79,6 +92,7 @@ const typeDefs = `#graphql
     hideMedia(messageId: ID!): Message!
     unhideMedia(messageId: ID!): Message!
     deleteMessages(conversationId: ID!, messageIds: [ID!], deleteAll: Boolean): [ID!]!
+    deleteAccount: Boolean!
   }
 `;
 

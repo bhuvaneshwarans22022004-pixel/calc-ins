@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:graphql_flutter/graphql_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import '../models/conversation_model.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 import '../services/graphql_service.dart';
@@ -20,7 +21,7 @@ class ShareTargetScreen extends StatefulWidget {
 }
 
 class _ShareTargetScreenState extends State<ShareTargetScreen> {
-  List<UserModel> _users = [];
+  List<UserModel> _acceptedUsers = [];
   final Set<String> _selectedUserIds = {};
   bool _isLoadingUsers = true;
   bool _isSending = false;
@@ -37,7 +38,7 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
   void initState() {
     super.initState();
     _captionController = TextEditingController(text: widget.payload.text ?? '');
-    _fetchUsers();
+    _fetchAcceptedUsers();
   }
 
   @override
@@ -46,26 +47,35 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
     super.dispose();
   }
 
-  Future<void> _fetchUsers() async {
+  Future<void> _fetchAcceptedUsers() async {
     final auth = context.read<AuthService>();
+    final currentUserId = auth.currentUser?.id ?? '';
+    final isSelfAdmin = auth.currentUser?.isAdmin == true;
     final client = GraphQLService.getClient(token: auth.token);
 
+    // Only show accepted chat connections (never expose unaccepted users)
     final result = await client.query(
       QueryOptions(
-        document: gql(GraphQLService.getUsersQuery),
+        document: gql(GraphQLService.getConversationsQuery),
         fetchPolicy: FetchPolicy.networkOnly,
       ),
     );
 
     if (mounted) {
       if (!result.hasException) {
-        final list = result.data?['users'] as List? ?? [];
-        final isSelfAdmin = auth.currentUser?.isAdmin == true;
+        final list = result.data?['conversations'] as List? ?? [];
+        final users = <UserModel>[];
+        for (final item in list) {
+          final conv = ConversationModel.fromJson(item);
+          if (conv.status == 'ACCEPTED') {
+            final other = conv.getOtherParticipant(currentUserId);
+            if (other != null && (isSelfAdmin || !other.isAdmin)) {
+              users.add(other);
+            }
+          }
+        }
         setState(() {
-          _users = list
-              .map((u) => UserModel.fromJson(u))
-              .where((u) => isSelfAdmin || !u.isAdmin)
-              .toList();
+          _acceptedUsers = users;
           _isLoadingUsers = false;
         });
       } else {
@@ -257,7 +267,7 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
       backgroundColor: const Color(0xFF0F172A),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1E293B),
-        title: const Text('Share to Users'),
+        title: const Text('Share to Accepted Chats'),
       ),
       body: Column(
         children: [
@@ -299,17 +309,21 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
           Expanded(
             child: _isLoadingUsers
                 ? const Center(child: CircularProgressIndicator())
-                : _users.isEmpty
+                : _acceptedUsers.isEmpty
                     ? const Center(
-                        child: Text(
-                          'No other users found.',
-                          style: TextStyle(color: Colors.white70),
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'No accepted chat connections yet.\nSend a chat request using a friend\'s exact User ID first.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white70),
+                          ),
                         ),
                       )
                     : ListView.builder(
-                        itemCount: _users.length,
+                        itemCount: _acceptedUsers.length,
                         itemBuilder: (context, index) {
-                          final user = _users[index];
+                          final user = _acceptedUsers[index];
                           final isSelected = _selectedUserIds.contains(user.id);
                           return CheckboxListTile(
                             value: isSelected,
@@ -342,8 +356,8 @@ class _ShareTargetScreenState extends State<ShareTargetScreen> {
                               ),
                             ),
                             subtitle: Text(
-                              user.email,
-                              style: TextStyle(color: Colors.grey[400], fontSize: 12),
+                              '@${user.uniqueId}',
+                              style: const TextStyle(color: Color(0xFF818CF8), fontSize: 12),
                             ),
                           );
                         },

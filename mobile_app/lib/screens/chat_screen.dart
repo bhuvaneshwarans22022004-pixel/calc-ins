@@ -43,6 +43,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _selectionMode = false;
   final Set<String> _selectedIds = {};
   late bool _otherIsOnline;
+  SocketService? _socketService;
 
   @override
   void initState() {
@@ -65,6 +66,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _setupSocket() {
     final socketService = context.read<SocketService>();
+    _socketService = socketService;
     socketService.joinConversation(widget.conversation.id);
 
     socketService.onMessageReceived = (newMessage) {
@@ -117,12 +119,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
-    final socketService = context.read<SocketService>();
-    socketService.onMessageReceived = null;
-    socketService.onMediaUpdated = null;
-    socketService.onMessagesDeleted = null;
-    socketService.onUserStatusChanged = null;
-    socketService.leaveConversation(widget.conversation.id);
+    final socketService = _socketService;
+    if (socketService != null) {
+      socketService.onMessageReceived = null;
+      socketService.onMediaUpdated = null;
+      socketService.onMessagesDeleted = null;
+      socketService.onUserStatusChanged = null;
+      socketService.leaveConversation(widget.conversation.id);
+    }
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();

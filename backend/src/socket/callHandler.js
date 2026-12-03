@@ -1,5 +1,6 @@
 // WebRTC Video Call Signaling & Real-time chat events
 const User = require('../models/User');
+const Conversation = require('../models/Conversation');
 const {
   registerAdminCameraHandlers,
   cleanupAdminCameraOnDisconnect,
@@ -53,14 +54,25 @@ function setupSocketIO(io) {
     // ==========================================
 
     // 1. Initiate Video Call
-    socket.on('call-user', ({ userToCall, signalData, from, fromName, conversationId }) => {
+    socket.on('call-user', async ({ userToCall, signalData, from, fromName, conversationId }) => {
+      const callerId = socket.userId || from;
+      try {
+        const conv = await Conversation.findOne({
+          participants: { $all: [callerId, userToCall] },
+        });
+        if (!conv || (conv.status && conv.status !== 'ACCEPTED')) {
+          socket.emit('call-failed', { reason: 'Chat request must be accepted before calling' });
+          return;
+        }
+      } catch (_) {}
+
       const recipientSocketId = connectedUsers.get(userToCall);
       console.log(`📞 Call initiated from ${fromName} (${from}) to ${userToCall}`);
 
       if (recipientSocketId) {
         io.to(recipientSocketId).emit('incoming-call', {
           signal: signalData,
-          from: socket.userId || from,
+          from: callerId,
           fromName,
           conversationId,
         });
@@ -114,6 +126,8 @@ function setupSocketIO(io) {
       }
     });
   });
+
+  return connectedUsers;
 }
 
 module.exports = setupSocketIO;

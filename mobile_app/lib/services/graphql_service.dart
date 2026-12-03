@@ -51,12 +51,13 @@ class GraphQLService {
 
   // Auth Mutations
   static const String registerMutation = r'''
-    mutation Register($username: String!, $email: String!, $password: String!) {
-      register(username: $username, email: $email, password: $password) {
+    mutation Register($username: String!, $uniqueId: String, $email: String!, $password: String!) {
+      register(username: $username, uniqueId: $uniqueId, email: $email, password: $password) {
         token
         user {
           id
           username
+          uniqueId
           email
           role
           avatarUrl
@@ -73,6 +74,97 @@ class GraphQLService {
         user {
           id
           username
+          uniqueId
+          email
+          role
+          avatarUrl
+          isOnline
+        }
+      }
+    }
+  ''';
+
+  // Current User Query
+  static const String meQuery = r'''
+    query Me {
+      me {
+        id
+        username
+        uniqueId
+        email
+        role
+        avatarUrl
+        isOnline
+      }
+    }
+  ''';
+
+  // Exact User ID lookup & Chat Requests
+  static const String findUserByUniqueIdQuery = r'''
+    query FindUserByUniqueId($uniqueId: String!) {
+      findUserByUniqueId(uniqueId: $uniqueId) {
+        id
+        username
+        uniqueId
+        email
+        role
+        avatarUrl
+        isOnline
+      }
+    }
+  ''';
+
+  static const String getChatRequestsQuery = r'''
+    query GetChatRequests {
+      chatRequests {
+        id
+        status
+        requestedBy
+        updatedAt
+        participants {
+          id
+          username
+          uniqueId
+          email
+          role
+          avatarUrl
+          isOnline
+        }
+      }
+    }
+  ''';
+
+  static const String sendChatRequestMutation = r'''
+    mutation SendChatRequest($uniqueId: String!) {
+      sendChatRequest(uniqueId: $uniqueId) {
+        id
+        status
+        requestedBy
+        updatedAt
+        participants {
+          id
+          username
+          uniqueId
+          email
+          role
+          avatarUrl
+          isOnline
+        }
+      }
+    }
+  ''';
+
+  static const String respondChatRequestMutation = r'''
+    mutation RespondChatRequest($conversationId: ID!, $accept: Boolean!) {
+      respondChatRequest(conversationId: $conversationId, accept: $accept) {
+        id
+        status
+        requestedBy
+        updatedAt
+        participants {
+          id
+          username
+          uniqueId
           email
           role
           avatarUrl
@@ -88,6 +180,7 @@ class GraphQLService {
       users {
         id
         username
+        uniqueId
         email
         role
         avatarUrl
@@ -100,11 +193,15 @@ class GraphQLService {
     query GetConversations {
       conversations {
         id
+        status
+        requestedBy
         updatedAt
         participants {
           id
           username
+          uniqueId
           email
+          role
           avatarUrl
           isOnline
         }
@@ -275,6 +372,12 @@ class GraphQLService {
   static const String deleteMessagesMutation = r'''
     mutation DeleteMessages($conversationId: ID!, $messageIds: [ID!], $deleteAll: Boolean) {
       deleteMessages(conversationId: $conversationId, messageIds: $messageIds, deleteAll: $deleteAll)
+    }
+  ''';
+
+  static const String deleteAccountMutation = r'''
+    mutation DeleteAccount {
+      deleteAccount
     }
   ''';
 

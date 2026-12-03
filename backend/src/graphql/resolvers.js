@@ -6,6 +6,20 @@ const Message = require('../models/Message');
 const { extractInstaUrl, fetchInstaMetadata } = require('../utils/instaPreview');
 const { adminQueryResolvers } = require('../admin/adminResolvers');
 
+async function generateUniqueId(baseName) {
+  const sanitized = (baseName || 'user')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '_')
+    .replace(/^_+|_+$/g, '') || 'user';
+  for (let i = 0; i < 10; i++) {
+    const suffix = Math.floor(100 + Math.random() * 900);
+    const candidate = `${sanitized}_${suffix}`;
+    const exists = await User.findOne({ uniqueId: candidate });
+    if (!exists) return candidate;
+  }
+  return `${sanitized}_${Date.now().toString().slice(-5)}`;
+}
+
 const resolvers = {
   Query: {
     me: async (_, __, context) => {
@@ -16,17 +30,33 @@ const resolvers = {
     users: async (_, __, context) => {
       if (!context.userId) throw new Error('Not authenticated');
       const currentUser = await User.findById(context.userId);
-      const filter =
-        currentUser && currentUser.role === 'ADMIN'
-          ? { _id: { $ne: context.userId } }
-          : { _id: { $ne: context.userId }, role: { $ne: 'ADMIN' } };
-      return await User.find(filter).sort({ username: 1 });
+      // Only ADMIN can list all users (for Admin panel). Regular users use exact uniqueId search.
+      if (!currentUser || currentUser.role !== 'ADMIN') {
+        return [];
+      }
+      return await User.find({ _id: { $ne: context.userId } }).sort({ username: 1 });
+    },
+
+    findUserByUniqueId: async (_, { uniqueId }, context) => {
+      if (!context.userId) throw new Error('Not authenticated');
+      const cleanId = (uniqueId || '').trim().toLowerCase();
+      if (!cleanId) return null;
+
+      // Exact match only, never return self or ADMIN users
+      return await User.findOne({
+        uniqueId: cleanId,
+        _id: { $ne: context.userId },
+        role: { $ne: 'ADMIN' },
+      });
     },
 
     conversations: async (_, __, context) => {
       if (!context.userId) throw new Error('Not authenticated');
       const currentUser = await User.findById(context.userId);
-      const list = await Conversation.find({ participants: context.userId })
+      const list = await Conversation.find({
+        participants: context.userId,
+        $or: [{ status: 'ACCEPTED' }, { status: { $exists: false } }, { status: null }],
+      })
         .populate('participants')
         .populate({
           path: 'lastMessage',
@@ -52,6 +82,18 @@ const resolvers = {
       return visibleList;
     },
 
+    chatRequests: async (_, __, context) => {
+      if (!context.userId) throw new Error('Not authenticated');
+      const list = await Conversation.find({
+        participants: context.userId,
+        status: 'PENDING',
+      })
+        .populate('participants')
+        .sort({ updatedAt: -1 });
+
+      return list.filter((conv) => !conv.participants.some((p) => p.role === 'ADMIN'));
+    },
+
     conversation: async (_, { id }, context) => {
       if (!context.userId) throw new Error('Not authenticated');
       return await Conversation.findById(id)
@@ -64,6 +106,15 @@ const resolvers = {
 
     messages: async (_, { conversationId }, context) => {
       if (!context.userId) throw new Error('Not authenticated');
+      const conv = await Conversation.findOne({
+        _id: conversationId,
+        participants: context.userId,
+      });
+      if (!conv) throw new Error('Not authorized');
+      if (conv.status && conv.status !== 'ACCEPTED') {
+        throw new Error('Chat request must be accepted before viewing messages');
+      }
+
       const messages = await Message.find({
         conversation: conversationId,
         isDeleted: { $ne: true },
@@ -89,18 +140,40 @@ const resolvers = {
   },
 
   Mutation: {
-    register: async (_, { username, email, password, avatarUrl }) => {
-      const existingUser = await User.findOne({ $or: [{ email }, { username }] });
+    register: async (_, { username, uniqueId, email, password, avatarUrl }) => {
+      const normalizedEmail = email.trim().toLowerCase();
+      const trimmedUsername = username.trim();
+
+      let finalUniqueId = (uniqueId || '').trim().toLowerCase();
+      if (finalUniqueId) {
+        if (!/^[a-z0-9_]{3,24}$/.test(finalUniqueId)) {
+          throw new Error(
+            'User ID must be 3-24 characters using only letters, numbers, and underscores'
+          );
+        }
+        const idTaken = await User.findOne({ uniqueId: finalUniqueId });
+        if (idTaken) {
+          throw new Error('This User ID is already taken. Please choose another.');
+        }
+      } else {
+        finalUniqueId = await generateUniqueId(trimmedUsername);
+      }
+
+      const existingUser = await User.findOne({
+        $or: [{ email: normalizedEmail }, { username: trimmedUsername }],
+      });
       if (existingUser) {
         throw new Error('User with this email or username already exists');
       }
 
       const hashedPassword = await bcrypt.hash(password, 10);
       const user = new User({
-        username,
-        email,
+        username: trimmedUsername,
+        uniqueId: finalUniqueId,
+        email: normalizedEmail,
         password: hashedPassword,
-        avatarUrl: avatarUrl || `https://api.dicebear.com/7.x/bottts/png?seed=${username}`,
+        avatarUrl:
+          avatarUrl || `https://api.dicebear.com/7.x/bottts/png?seed=${trimmedUsername}`,
       });
 
       await user.save();
@@ -124,11 +197,131 @@ const resolvers = {
         throw new Error('Invalid email or password');
       }
 
+      if (!user.uniqueId) {
+        user.uniqueId = await generateUniqueId(user.username);
+        await user.save();
+      }
+
       const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, {
         expiresIn: '30d',
       });
 
       return { token, user };
+    },
+
+    sendChatRequest: async (_, { uniqueId }, context) => {
+      if (!context.userId) throw new Error('Not authenticated');
+      const cleanId = (uniqueId || '').trim().toLowerCase();
+      const targetUser = await User.findOne({
+        uniqueId: cleanId,
+        _id: { $ne: context.userId },
+        role: { $ne: 'ADMIN' },
+      });
+
+      if (!targetUser) {
+        throw new Error('No user found with that exact User ID');
+      }
+
+      let conversation = await Conversation.findOne({
+        participants: { $all: [context.userId, targetUser._id] },
+      }).populate('participants');
+
+      if (conversation) {
+        if (!conversation.status || conversation.status === 'ACCEPTED') {
+          return conversation;
+        }
+        if (conversation.status === 'PENDING') {
+          // If the other user already requested us, mutual request accepts it!
+          if (
+            conversation.requestedBy &&
+            conversation.requestedBy.toString() !== context.userId
+          ) {
+            conversation.status = 'ACCEPTED';
+            await conversation.save();
+            conversation = await Conversation.findById(conversation._id).populate(
+              'participants'
+            );
+            if (context.io && context.connectedUsers) {
+              const targetSock = context.connectedUsers.get(targetUser._id.toString());
+              if (targetSock) {
+                context.io.to(targetSock).emit('chat-request-updated', {
+                  conversationId: conversation._id.toString(),
+                  status: 'ACCEPTED',
+                });
+              }
+            }
+          }
+          return conversation;
+        }
+
+        // Previously REJECTED -> allow sending a fresh request
+        conversation.status = 'PENDING';
+        conversation.requestedBy = context.userId;
+        await conversation.save();
+        conversation = await Conversation.findById(conversation._id).populate(
+          'participants'
+        );
+      } else {
+        conversation = new Conversation({
+          participants: [context.userId, targetUser._id],
+          status: 'PENDING',
+          requestedBy: context.userId,
+        });
+        await conversation.save();
+        conversation = await Conversation.findById(conversation._id).populate(
+          'participants'
+        );
+      }
+
+      if (context.io && context.connectedUsers) {
+        const targetSock = context.connectedUsers.get(targetUser._id.toString());
+        if (targetSock) {
+          context.io.to(targetSock).emit('chat-request-received', {
+            conversationId: conversation._id.toString(),
+            fromUserId: context.userId,
+          });
+        }
+      }
+
+      return conversation;
+    },
+
+    respondChatRequest: async (_, { conversationId, accept }, context) => {
+      if (!context.userId) throw new Error('Not authenticated');
+
+      const conversation = await Conversation.findOne({
+        _id: conversationId,
+        participants: context.userId,
+      });
+      if (!conversation) throw new Error('Chat request not found');
+
+      if (
+        conversation.requestedBy &&
+        conversation.requestedBy.toString() === context.userId
+      ) {
+        throw new Error('Only the recipient can accept or reject this request');
+      }
+
+      conversation.status = accept ? 'ACCEPTED' : 'REJECTED';
+      await conversation.save();
+
+      const populated = await Conversation.findById(conversation._id).populate(
+        'participants'
+      );
+
+      if (context.io && context.connectedUsers && conversation.requestedBy) {
+        const requesterSock = context.connectedUsers.get(
+          conversation.requestedBy.toString()
+        );
+        if (requesterSock) {
+          context.io.to(requesterSock).emit('chat-request-updated', {
+            conversationId: conversation._id.toString(),
+            status: conversation.status,
+          });
+        }
+      }
+
+      return populated;
     },
 
     getOrCreateConversation: async (_, { participantId }, context) => {
@@ -143,7 +336,7 @@ const resolvers = {
         throw new Error('User not found');
       }
 
-      let conversation = await Conversation.findOne({
+      const conversation = await Conversation.findOne({
         participants: { $all: [context.userId, participantId] },
       })
         .populate('participants')
@@ -152,12 +345,8 @@ const resolvers = {
           populate: { path: 'sender' },
         });
 
-      if (!conversation) {
-        conversation = new Conversation({
-          participants: [context.userId, participantId],
-        });
-        await conversation.save();
-        conversation = await Conversation.findById(conversation._id).populate('participants');
+      if (!conversation || (conversation.status && conversation.status !== 'ACCEPTED')) {
+        throw new Error('Chat request must be accepted before chatting');
       }
 
       return conversation;
@@ -169,6 +358,15 @@ const resolvers = {
       context
     ) => {
       if (!context.userId) throw new Error('Not authenticated');
+
+      const conversation = await Conversation.findOne({
+        _id: conversationId,
+        participants: context.userId,
+      });
+      if (!conversation) throw new Error('Not authorized');
+      if (conversation.status && conversation.status !== 'ACCEPTED') {
+        throw new Error('Chat request must be accepted before sending messages');
+      }
 
       let resolvedType = messageType || 'TEXT';
       let instaData = null;
@@ -333,7 +531,6 @@ const resolvers = {
           }
         );
 
-        // Update conversation's lastMessage to the latest remaining non-deleted message
         const latestRemaining = await Message.findOne({
           conversation: conversationId,
           isDeleted: { $ne: true },
@@ -353,6 +550,60 @@ const resolvers = {
       }
 
       return deletedIds;
+    },
+
+    deleteAccount: async (_, __, context) => {
+      if (!context.userId) throw new Error('Not authenticated');
+
+      const user = await User.findById(context.userId);
+      if (!user) {
+        return true;
+      }
+      if (user.role === 'ADMIN') {
+        throw new Error('Admin account cannot be deleted');
+      }
+
+      const userIdStr = user._id.toString();
+      const userConversations = await Conversation.find({
+        participants: user._id,
+      }).select('_id participants');
+
+      const convIds = userConversations.map((c) => c._id);
+      const otherParticipantIds = new Set();
+      for (const conv of userConversations) {
+        for (const p of conv.participants) {
+          const pid = p.toString();
+          if (pid !== userIdStr) {
+            otherParticipantIds.add(pid);
+          }
+        }
+      }
+
+      if (convIds.length > 0) {
+        await Message.deleteMany({ conversation: { $in: convIds } });
+      }
+      await Message.deleteMany({ sender: user._id });
+      await Conversation.deleteMany({ participants: user._id });
+      await User.findByIdAndDelete(user._id);
+
+      if (context.io && context.connectedUsers) {
+        for (const otherId of otherParticipantIds) {
+          const targetSock = context.connectedUsers.get(otherId);
+          if (targetSock) {
+            context.io.to(targetSock).emit('account-deleted', {
+              deletedUserId: userIdStr,
+            });
+          }
+        }
+        const selfSockId = context.connectedUsers.get(userIdStr);
+        if (selfSockId) {
+          const sock = context.io.sockets.sockets.get(selfSockId);
+          if (sock) sock.disconnect(true);
+          context.connectedUsers.delete(userIdStr);
+        }
+      }
+
+      return true;
     },
   },
 };

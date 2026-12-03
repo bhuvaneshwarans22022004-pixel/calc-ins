@@ -20,6 +20,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final _usernameController = TextEditingController();
+  final _uniqueIdController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
@@ -35,6 +36,7 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   void dispose() {
     _usernameController.dispose();
+    _uniqueIdController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -68,6 +70,7 @@ class _AuthScreenState extends State<AuthScreen> {
             document: gql(GraphQLService.registerMutation),
             variables: {
               'username': _usernameController.text.trim(),
+              'uniqueId': _uniqueIdController.text.trim().toLowerCase(),
               'email': _emailController.text.trim(),
               'password': _passwordController.text,
             },
@@ -231,6 +234,32 @@ class _AuthScreenState extends State<AuthScreen> {
                               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                             ),
                             validator: (v) => v == null || v.isEmpty ? 'Enter username' : null,
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _uniqueIdController,
+                            style: const TextStyle(color: Colors.white),
+                            decoration: InputDecoration(
+                              labelText: 'Unique User ID (e.g. bhuvi_101)',
+                              hintText: 'bhuvi_101',
+                              hintStyle: TextStyle(color: Colors.grey[600]),
+                              helperText: 'Friends search this exact ID to send chat requests',
+                              helperStyle: TextStyle(color: Colors.grey[400], fontSize: 11),
+                              labelStyle: TextStyle(color: Colors.grey[400]),
+                              prefixIcon: const Icon(Icons.alternate_email, color: Color(0xFF818CF8)),
+                              filled: true,
+                              fillColor: const Color(0xFF0F172A),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            validator: (v) {
+                              if (v == null || v.trim().isEmpty) {
+                                return 'Enter a unique User ID';
+                              }
+                              if (!RegExp(r'^[a-zA-Z0-9_]{3,24}$').hasMatch(v.trim())) {
+                                return 'Use 3-24 letters, numbers, or underscores (_)';
+                              }
+                              return null;
+                            },
                           ),
                           const SizedBox(height: 16),
                         ],

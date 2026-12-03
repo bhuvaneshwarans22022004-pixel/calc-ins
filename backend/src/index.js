@@ -28,7 +28,7 @@ async function startServer() {
   });
 
   // Setup WebRTC and Chat Socket Handlers
-  setupSocketIO(io);
+  const connectedUsers = setupSocketIO(io);
 
   // Connect to MongoDB and ensure admin user exists
   await connectDB();
@@ -72,7 +72,7 @@ async function startServer() {
           }
         }
 
-        return { userId, io };
+        return { userId, io, connectedUsers };
       },
     })
   );
