@@ -126,36 +126,131 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _pickAndSendPhoto() async {
+  Future<void> _uploadAndSendImages(List<XFile> images) async {
+    if (images.isEmpty) return;
+
+    setState(() => _isUploadingPhoto = true);
+    int failedCount = 0;
+
     try {
-      final XFile? image = await _picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
-      );
+      for (final image in images) {
+        final uploadedUrl = await UploadService.uploadPhoto(image);
+        if (uploadedUrl != null) {
+          await _sendMessage(
+            mediaUrl: uploadedUrl,
+            messageType: 'IMAGE',
+          );
+        } else {
+          failedCount++;
+        }
+      }
 
-      if (image == null) return;
-
-      setState(() => _isUploadingPhoto = true);
-
-      final uploadedUrl = await UploadService.uploadPhoto(image);
-
-      if (uploadedUrl != null) {
-        await _sendMessage(
-          mediaUrl: uploadedUrl,
-          messageType: 'IMAGE',
-        );
-      } else if (mounted) {
+      if (failedCount > 0 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to upload image')),
+          SnackBar(content: Text('Failed to upload $failedCount image(s)')),
         );
       }
     } catch (e) {
-      debugPrint('Photo pick error: $e');
+      debugPrint('Photo upload error: $e');
     } finally {
       if (mounted) {
         setState(() => _isUploadingPhoto = false);
       }
     }
+  }
+
+  Future<void> _pickGalleryPhotos() async {
+    final images = await _picker.pickMultiImage(imageQuality: 85);
+    await _uploadAndSendImages(images);
+  }
+
+  Future<void> _captureCameraPhoto() async {
+    final image = await _picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+    );
+    if (image != null) {
+      await _uploadAndSendImages([image]);
+    }
+  }
+
+  Future<void> _showInstaLinkDialog() async {
+    final linkController = TextEditingController();
+    final submitted = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E293B),
+        title: const Text('Share Instagram Reel / Post', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          controller: linkController,
+          style: const TextStyle(color: Colors.white),
+          decoration: InputDecoration(
+            hintText: 'https://www.instagram.com/reel/...',
+            hintStyle: TextStyle(color: Colors.grey[500]),
+            filled: true,
+            fillColor: const Color(0xFF0F172A),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF6366F1)),
+            onPressed: () => Navigator.pop(ctx, linkController.text.trim()),
+            child: const Text('Send', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    linkController.dispose();
+
+    if (submitted != null && submitted.isNotEmpty) {
+      await _sendMessage(content: submitted);
+    }
+  }
+
+  void _showAttachmentMenu() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E293B),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library, color: Color(0xFF818CF8)),
+              title: const Text('Photos from Gallery', style: TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _pickGalleryPhotos();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.camera_alt, color: Colors.greenAccent),
+              title: const Text('Take Photo with Camera', style: TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _captureCameraPhoto();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.video_collection_rounded, color: Colors.pinkAccent),
+              title: const Text('Share Instagram Reel / Post Link', style: TextStyle(color: Colors.white)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showInstaLinkDialog();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _startVideoCall() {
@@ -271,11 +366,11 @@ class _ChatScreenState extends State<ChatScreen> {
               child: SafeArea(
                 child: Row(
                   children: [
-                    // Send Photo Button
+                    // Attachment Button (Gallery, Camera, Insta Reel)
                     IconButton(
-                      icon: const Icon(Icons.photo_camera, color: Color(0xFF818CF8)),
-                      tooltip: 'Send Photo',
-                      onPressed: _isUploadingPhoto ? null : _pickAndSendPhoto,
+                      icon: const Icon(Icons.add_circle_outline, color: Color(0xFF818CF8)),
+                      tooltip: 'Share Photo or Instagram Reel',
+                      onPressed: _isUploadingPhoto ? null : _showAttachmentMenu,
                     ),
 
                     // Text Input

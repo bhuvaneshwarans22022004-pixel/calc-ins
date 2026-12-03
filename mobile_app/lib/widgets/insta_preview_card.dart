@@ -8,11 +8,17 @@ class InstaPreviewCard extends StatelessWidget {
 
   const InstaPreviewCard({super.key, required this.instaData});
 
+  bool get _isReel =>
+      instaData.url.contains('/reel/') ||
+      instaData.url.contains('/reels/') ||
+      instaData.url.contains('/share/reel/');
+
   Future<void> _launchUrl() async {
     if (instaData.url.isEmpty) return;
     final uri = Uri.parse(instaData.url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched) {
+      await launchUrl(uri, mode: LaunchMode.platformDefault);
     }
   }
 
@@ -51,11 +57,15 @@ class InstaPreviewCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.camera_alt, color: Colors.white, size: 16),
+                  Icon(
+                    _isReel ? Icons.video_collection_rounded : Icons.camera_alt,
+                    color: Colors.white,
+                    size: 16,
+                  ),
                   const SizedBox(width: 6),
-                  const Text(
-                    'Instagram',
-                    style: TextStyle(
+                  Text(
+                    _isReel ? 'Instagram Reel' : 'Instagram',
+                    style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
                       fontSize: 12,
@@ -69,25 +79,43 @@ class InstaPreviewCard extends StatelessWidget {
 
             // Thumbnail if available
             if (instaData.thumbnail.isNotEmpty)
-              CachedNetworkImage(
-                imageUrl: instaData.thumbnail,
-                height: 160,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                placeholder: (context, url) => Container(
-                  height: 160,
-                  color: Colors.grey[850],
-                  child: const Center(
-                    child: CircularProgressIndicator(strokeWidth: 2),
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  CachedNetworkImage(
+                    imageUrl: instaData.thumbnail,
+                    height: 160,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Container(
+                      height: 160,
+                      color: Colors.grey[850],
+                      child: const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                    errorWidget: (context, url, error) => Container(
+                      height: 100,
+                      color: Colors.grey[850],
+                      child: const Center(
+                        child: Icon(Icons.image_not_supported, color: Colors.white38),
+                      ),
+                    ),
                   ),
-                ),
-                errorWidget: (context, url, error) => Container(
-                  height: 100,
-                  color: Colors.grey[850],
-                  child: const Center(
-                    child: Icon(Icons.image_not_supported, color: Colors.white38),
-                  ),
-                ),
+                  if (_isReel)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: const BoxDecoration(
+                        color: Colors.black54,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 32,
+                      ),
+                    ),
+                ],
               ),
 
             // Content body

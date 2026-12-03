@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 import '../services/graphql_service.dart';
+import '../services/share_service.dart';
 import 'conversations_screen.dart';
+import 'share_target_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -98,13 +100,23 @@ class _AuthScreenState extends State<AuthScreen> {
         final user = UserModel.fromJson(data['user'] as Map<String, dynamic>);
 
         final authService = context.read<AuthService>();
+        final shareService = context.read<ShareService>();
         await authService.setAuth(token, user);
 
         if (mounted) {
+          final pendingShare = shareService.consumePendingPayload();
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => const ConversationsScreen()),
           );
+          if (pendingShare != null) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ShareTargetScreen(payload: pendingShare),
+              ),
+            );
+          }
         }
       }
     } catch (e) {

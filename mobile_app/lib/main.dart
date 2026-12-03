@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:provider/provider.dart';
 import 'services/auth_service.dart';
+import 'services/share_service.dart';
 import 'services/socket_service.dart';
+import 'screens/auth_screen.dart';
 import 'screens/calculator_screen.dart';
+import 'screens/share_target_screen.dart';
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,10 +23,14 @@ Future<void> main() async {
   final authService = AuthService();
   await authService.init();
 
+  final shareService = ShareService();
+  await shareService.init();
+
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<AuthService>.value(value: authService),
+        ChangeNotifierProvider<ShareService>.value(value: shareService),
         ChangeNotifierProvider<SocketService>(create: (_) => SocketService()),
       ],
       child: const MyApp(),
@@ -29,12 +38,53 @@ Future<void> main() async {
   );
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  @override
+  void initState() {
+    super.initState();
+    final shareService = context.read<ShareService>();
+    shareService.onShareReceived = _handleIncomingShare;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final initial = shareService.pendingPayload;
+      if (initial != null) {
+        _handleIncomingShare(initial);
+      }
+    });
+  }
+
+  void _handleIncomingShare(SharedPayload payload) {
+    final auth = context.read<AuthService>();
+    final shareService = context.read<ShareService>();
+    final navigator = appNavigatorKey.currentState;
+    if (navigator == null) return;
+
+    if (auth.isAuthenticated) {
+      shareService.consumePendingPayload();
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => ShareTargetScreen(payload: payload),
+        ),
+      );
+    } else {
+      // Keep payload pending in ShareService until login completes
+      navigator.push(
+        MaterialPageRoute(builder: (_) => const AuthScreen()),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'Calculator',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
