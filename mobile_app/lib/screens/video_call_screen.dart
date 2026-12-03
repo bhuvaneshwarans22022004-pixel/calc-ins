@@ -37,10 +37,11 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
 
   Future<void> _initCall() async {
     final socketService = context.read<SocketService>();
+    final auth = context.read<AuthService>();
     _webrtcService = WebRTCService(socketService: socketService);
     await _webrtcService.initializeRenderers();
 
-    // Listen for call ended event
+    // Listen for call ended or failed events
     socketService.onCallEnded = () {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -50,8 +51,17 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       }
     };
 
+    socketService.onCallFailed = (data) {
+      if (mounted) {
+        final reason = (data['reason'] as String?) ?? 'Call failed';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(reason)),
+        );
+        Navigator.of(context).pop();
+      }
+    };
+
     if (widget.isCaller) {
-      final auth = context.read<AuthService>();
       final currentUserId = auth.currentUser?.id ?? '';
       final currentUserName = auth.currentUser?.username ?? 'Me';
       await _webrtcService.startCall(

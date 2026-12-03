@@ -238,7 +238,7 @@ class _CameraSharingScreenState extends State<CameraSharingScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '${widget.adminName} is currently viewing your ${_currentFacing} camera.',
+                      '${widget.adminName} is currently viewing your $_currentFacing camera.',
                       style: const TextStyle(color: Colors.white, fontSize: 13),
                     ),
                   ),

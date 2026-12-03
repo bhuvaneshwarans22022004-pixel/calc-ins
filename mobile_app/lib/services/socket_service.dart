@@ -22,6 +22,7 @@ class SocketService extends ChangeNotifier {
   CallAcceptedCallback? onCallAccepted;
   IceCandidateCallback? onIceCandidate;
   CallEndedCallback? onCallEnded;
+  SocketMapCallback? onCallFailed;
   MessageReceivedCallback? onMessageReceived;
   SocketMapCallback? onUserStatusChanged;
 
@@ -100,6 +101,12 @@ class SocketService extends ChangeNotifier {
     _socket!.on('call-ended', (_) {
       if (onCallEnded != null) {
         onCallEnded!();
+      }
+    });
+
+    _socket!.on('call-failed', (data) {
+      if (onCallFailed != null) {
+        onCallFailed!(data != null ? Map<String, dynamic>.from(data) : {});
       }
     });
 

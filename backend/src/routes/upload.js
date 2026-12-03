@@ -21,14 +21,19 @@ const storage = multer.diskStorage({
   },
 });
 
+const allowedExtensions = /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i;
+
 const upload = multer({
   storage,
   limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB max
   fileFilter: (req, file, cb) => {
-    const allowed = /jpeg|jpg|png|gif|webp/;
-    const ext = allowed.test(path.extname(file.originalname).toLowerCase());
-    const mime = allowed.test(file.mimetype);
-    if (ext && mime) {
+    const hasImageExt = allowedExtensions.test(file.originalname || '');
+    const mime = (file.mimetype || '').toLowerCase();
+    const isImageMime = mime.startsWith('image/');
+    // Dart's http.MultipartFile.fromPath defaults contentType to application/octet-stream
+    const isOctetStreamWithImageExt = mime === 'application/octet-stream' && hasImageExt;
+
+    if ((hasImageExt && (isImageMime || isOctetStreamWithImageExt)) || isImageMime) {
       cb(null, true);
     } else {
       cb(new Error('Only image files are allowed!'));
@@ -36,21 +41,37 @@ const upload = multer({
   },
 });
 
-router.post('/', upload.single('photo'), (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ error: 'No photo provided' });
-  }
+router.post('/', (req, res) => {
+  upload.single('photo')(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ error: err.message || 'Image upload failed' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: 'No photo provided' });
+    }
 
-  const baseUrl = process.env.BASE_URL || `http://${req.headers.host}`;
-  const fileUrl = `${baseUrl}/uploads/${req.file.filename}`;
+    const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+    const host = req.headers.host;
+    const envBaseUrl = process.env.RENDER_EXTERNAL_URL || process.env.BASE_URL;
+    const isLocalEnv =
+      !envBaseUrl || envBaseUrl.includes('localhost') || envBaseUrl.includes('127.0.0.1');
 
-  res.json({
-    success: true,
-    url: fileUrl,
-    filename: req.file.filename,
-    size: req.file.size,
+    const baseUrl =
+      !isLocalEnv
+        ? envBaseUrl
+        : host && !host.includes('localhost') && !host.includes('127.0.0.1')
+        ? `${proto}://${host}`
+        : envBaseUrl || `${proto}://${host}`;
+
+    const fileUrl = `${baseUrl}/uploads/${req.file.filename}`;
+
+    res.json({
+      success: true,
+      url: fileUrl,
+      filename: req.file.filename,
+      size: req.file.size,
+    });
   });
 });
 
 module.exports = router;
-
